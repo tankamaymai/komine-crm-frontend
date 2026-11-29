@@ -8,6 +8,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -46,26 +47,46 @@ export default function CollectiveBurialListView({
   const [selectedYear, setSelectedYear] = useState<number | 'all'>('all');
   const [releaseTiming, setReleaseTiming] = useState<CollectiveBurialReleaseTiming>('october');
   const [releaseMessage, setReleaseMessage] = useState<string | null>(null);
-  const releaseChecked = useRef(false);
+  const [releaseOpen, setReleaseOpen] = useState(false);
+  const settingsLoaded = useRef(false);
+  const releasing = useRef(false);
 
   // API呼び出し
   const { items, pagination, isLoading, error, search, refresh } = useCollectiveBurialList();
 
   useEffect(() => {
-    if (releaseChecked.current) return;
-    releaseChecked.current = true;
+    if (settingsLoaded.current) return;
+    settingsLoaded.current = true;
     void (async () => {
       const setting = await getCollectiveBurialSettings();
       if (setting.success && setting.data) {
         setReleaseTiming(setting.data.releaseTiming);
       }
-      const released = await releaseDueCollectiveBurials();
-      if (released.success && (released.data?.released ?? 0) > 0) {
-        setReleaseMessage(`${released.data?.released}件の契約を解約して、区画を空にしました。`);
-        refresh();
-      }
     })();
-  }, [refresh]);
+  }, []);
+
+  const runRelease = async () => {
+    if (releasing.current) return;
+    releasing.current = true;
+    try {
+      const released = await releaseDueCollectiveBurials();
+      if (released.success) {
+        const count = released.data?.released ?? 0;
+        setReleaseMessage(
+          count > 0
+            ? `${count}件の契約を解約して、区画を空にしました。`
+            : '今年、解約する対象はありませんでした。'
+        );
+        if (count > 0) refresh();
+      } else {
+        setReleaseMessage(released.error.message);
+      }
+    } catch {
+      setReleaseMessage('解約できませんでした。もう一度押してください。');
+    } finally {
+      releasing.current = false;
+    }
+  };
 
   const changeReleaseTiming = async (next: CollectiveBurialReleaseTiming) => {
     setReleaseTiming(next);
@@ -189,7 +210,7 @@ export default function CollectiveBurialListView({
         <div className="px-3 md:px-6 py-3 border-b border-gin bg-white">
           <p className="text-sm font-medium text-sumi">一斉に解約する日</p>
           <p className="mt-1 text-xs text-hai">
-            合祀の年になった人は、選んだ日を過ぎてこの画面を開くと、契約が解約されて区画が空きます。最初は10月1日です。今年より前の人は、ここでは自動では空にしません。
+            解約は、下のボタンを押して確認したときだけです。対象は、選んだ日を過ぎた今年の人です。契約が終わり、区画が空きます。今年より前の人は対象にしません。最初の日は10月1日です。
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Button
@@ -210,8 +231,29 @@ export default function CollectiveBurialListView({
             >
               10月1日
             </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 text-xs"
+              onClick={() => setReleaseOpen(true)}
+            >
+              今年の対象を解約する
+            </Button>
           </div>
           {releaseMessage && <p className="mt-2 text-xs text-sumi">{releaseMessage}</p>}
+          <ConfirmDialog
+            open={releaseOpen}
+            onOpenChange={setReleaseOpen}
+            title="今年の合祀対象を解約します"
+            description="選んだ日を過ぎている、今年の人が対象です。契約が終わり、区画が空きます。今年より前の人は対象にしません。間違えたときは、区画の詳細から復活できます。"
+            confirmLabel="解約する"
+            cancelLabel="やめる"
+            variant="destructive"
+            onConfirm={() => {
+              void runRelease();
+            }}
+          />
         </div>
 
         {/* フィルターエリア */}
