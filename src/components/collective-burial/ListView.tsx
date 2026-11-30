@@ -20,10 +20,14 @@ import {
 import {
   CollectiveBurialListItem,
   CollectiveBurialReleaseTiming,
+  CollectiveBurialSearchParams,
+  getCollectiveBurialList,
   getCollectiveBurialSettings,
   updateCollectiveBurialSettings,
   releaseDueCollectiveBurials,
 } from '@/lib/api';
+import { downloadCollectiveBurialExcel } from '@/lib/collective-burial-excel';
+import { loadAllPages } from '@/lib/load-all-pages';
 import {
   calculateElapsedYears,
   calculateScheduledCollectiveBurialDate,
@@ -45,6 +49,9 @@ export default function CollectiveBurialListView({
   // フィルター状態
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedYear, setSelectedYear] = useState<number | 'all'>('all');
+  const [appliedSearch, setAppliedSearch] = useState<CollectiveBurialSearchParams>({});
+  const [isExcelDownloading, setIsExcelDownloading] = useState(false);
+  const [excelError, setExcelError] = useState<string | null>(null);
   const [releaseTiming, setReleaseTiming] = useState<CollectiveBurialReleaseTiming>('october');
   const [releaseMessage, setReleaseMessage] = useState<string | null>(null);
   const [releaseOpen, setReleaseOpen] = useState(false);
@@ -114,17 +121,41 @@ export default function CollectiveBurialListView({
 
   // 検索実行
   const handleSearch = () => {
-    search({
+    const next: CollectiveBurialSearchParams = {
       search: searchQuery || undefined,
       year: selectedYear === 'all' ? undefined : selectedYear,
-    });
+    };
+    setAppliedSearch(next);
+    search(next);
   };
 
   // フィルターリセット
   const resetFilters = () => {
     setSearchQuery('');
     setSelectedYear('all');
+    setAppliedSearch({});
     search({});
+  };
+
+  const handleExcel = async () => {
+    setIsExcelDownloading(true);
+    setExcelError(null);
+    try {
+      const result = await loadAllPages((page) => getCollectiveBurialList({
+        ...appliedSearch,
+        page,
+        limit: 100,
+      }));
+      if (!result.ok) {
+        setExcelError(result.message);
+        return;
+      }
+      await downloadCollectiveBurialExcel(result.items);
+    } catch {
+      setExcelError('Excelの作成に失敗しました');
+    } finally {
+      setIsExcelDownloading(false);
+    }
   };
 
   // 年別グループ化
@@ -308,14 +339,25 @@ export default function CollectiveBurialListView({
           </div>
 
           {/* 検索結果サマリー */}
-          <div className="mt-2 md:mt-4 flex items-center justify-between pt-2 md:pt-4 border-t border-gin">
+          <div className="mt-2 md:mt-4 flex items-center justify-between gap-2 pt-2 md:pt-4 border-t border-gin">
             <p className="text-sm text-hai">
               検索結果: <span className="font-bold text-cha text-lg">{totalHits}</span> 件
             </p>
-            <Button onClick={refresh} variant="outline" size="sm" className="sm:hidden h-8 text-xs">
-              再読み込み
-            </Button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => { void handleExcel(); }}
+                disabled={isExcelDownloading || totalHits === 0}
+                className="inline-flex items-center justify-center border border-matsu text-matsu hover:bg-matsu-50 rounded-elegant px-3 py-1.5 text-sm font-medium disabled:opacity-50"
+              >
+                {isExcelDownloading ? '作成中...' : 'エクセルで落とす'}
+              </button>
+              <Button onClick={refresh} variant="outline" size="sm" className="sm:hidden h-8 text-xs">
+                再読み込み
+              </Button>
+            </div>
           </div>
+          {excelError && <p className="mt-2 text-sm text-beni">{excelError}</p>}
 
           {/* 適用中の条件（検索語・請求状況・請求年は AND で絞り込まれる。#187） */}
           {hasActiveFilter && (

@@ -26,6 +26,8 @@ import { useHasPermission } from '@/hooks';
 import PageHeader from '@/components/page-header';
 import { StatCard } from '@/components/ui/stat-card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { downloadBillingExcel } from '@/lib/billing-lists-excel';
+import { loadAllPages } from '@/lib/load-all-pages';
 import { BillingListTable } from './billing-list-table';
 import { BillingFormDialog } from './billing-form-dialog';
 import { BillingDetailDialog } from './billing-detail-dialog';
@@ -78,6 +80,31 @@ export default function BillingManagement({
   const [isCancellingPrepaid, setIsCancellingPrepaid] = useState(false);
 
   const canCancelPrepaid = useHasPermission(['manager', 'admin']);
+  const [isExcelDownloading, setIsExcelDownloading] = useState(false);
+  const [excelError, setExcelError] = useState<string | null>(null);
+
+  const handleExcel = async () => {
+    setIsExcelDownloading(true);
+    setExcelError(null);
+    try {
+      const result = await loadAllPages((page) => getBillings({
+        page,
+        limit: 100,
+        contractPlotId,
+        category: categoryFilter === 'all' ? undefined : categoryFilter,
+        status: statusFilter === 'all' ? undefined : statusFilter,
+      }));
+      if (!result.ok) {
+        setExcelError(result.message);
+        return;
+      }
+      await downloadBillingExcel(result.items);
+    } catch {
+      setExcelError('Excelの作成に失敗しました');
+    } finally {
+      setIsExcelDownloading(false);
+    }
+  };
 
   const fetchList = useCallback(async () => {
     setIsLoading(true);
@@ -227,6 +254,15 @@ export default function BillingManagement({
 
       <div className="flex-1 overflow-auto">
         <div className="flex items-center justify-end gap-2 px-3 md:px-6 py-3 border-b border-gin bg-kinari">
+          <button
+            type="button"
+            onClick={() => { void handleExcel(); }}
+            disabled={isExcelDownloading || total === 0}
+            className="inline-flex items-center justify-center border border-matsu text-matsu hover:bg-matsu-50 rounded-elegant px-3 py-1.5 text-sm font-medium disabled:opacity-50"
+          >
+            {isExcelDownloading ? '作成中...' : 'エクセルで落とす'}
+          </button>
+          {excelError && <span className="text-sm text-beni">{excelError}</span>}
           {contractPlotId && (
             <button
               onClick={() => setShowPrepaidDialog(true)}

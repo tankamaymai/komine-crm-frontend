@@ -1,9 +1,10 @@
 /**
- * 未収金一覧と窓口入金の表を、画面と同じ列で Excel にする。
+ * 未収金・窓口入金・墓ごとの請求と入金を、画面と同じ列で Excel にする。
  */
-import type { UnpaidBillingItem } from '@komine/types';
-import { BILLING_CATEGORY_LABELS } from '@/lib/api/billings';
+import type { Billing, Payment, UnpaidBillingItem } from '@komine/types';
+import { BILLING_CATEGORY_LABELS, BILLING_RECORD_STATUS_LABELS } from '@/lib/api/billings';
 import { downloadTables } from '@/components/plot-availability/inventory-excel';
+import { formatFeeType } from '@/lib/legacy-sentinels';
 
 function todayStamp(): string {
   const d = new Date();
@@ -18,6 +19,13 @@ function plotLabel(item: UnpaidBillingItem): string {
 function promiseDate(value: string | null | undefined): string {
   if (!value) return '';
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return '';
+  return `${match[1]}/${match[2]}/${match[3]}`;
+}
+
+function dayText(value: string | null | undefined): string {
+  if (!value) return '';
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
   if (!match) return '';
   return `${match[1]}/${match[2]}/${match[3]}`;
 }
@@ -56,5 +64,54 @@ export function downloadCashierExcel(items: UnpaidBillingItem[]): Promise<void> 
     name: '窓口入金',
     headers: ['名前', '故人', '区画', '種類', '年', '残額'],
     rows: cashierSheetRows(items),
+  }]);
+}
+
+export function billingSheetRows(items: Billing[]) {
+  return items.map((item) => [
+    BILLING_CATEGORY_LABELS[item.category],
+    item.customer?.name ?? '',
+    item.amount,
+    item.paidAmount,
+    dayText(item.billingDate),
+    BILLING_RECORD_STATUS_LABELS[item.status],
+  ]);
+}
+
+function paymentDay(item: Payment): string {
+  if (item.paymentDate) return dayText(item.paymentDate);
+  if (item.scheduledDate) return `${dayText(item.scheduledDate)} 予定`;
+  return '';
+}
+
+function paymentLink(item: Payment): string {
+  if (!item.billing) return '孤児入金';
+  return `請求紐付 (${BILLING_CATEGORY_LABELS[item.billing.category]})`;
+}
+
+export function paymentSheetRows(items: Payment[]) {
+  return items.map((item) => [
+    paymentDay(item),
+    item.paymentAmount,
+    paymentLink(item),
+    item.customer?.name ?? '',
+    formatFeeType(item.feeType),
+    item.staffInCharge ?? '',
+  ]);
+}
+
+export function downloadBillingExcel(items: Billing[]): Promise<void> {
+  return downloadTables(`請求_${todayStamp()}.xlsx`, [{
+    name: '請求',
+    headers: ['種類', '顧客', '金額', '入金済', '請求日', '状態'],
+    rows: billingSheetRows(items),
+  }]);
+}
+
+export function downloadPaymentExcel(items: Payment[]): Promise<void> {
+  return downloadTables(`入金_${todayStamp()}.xlsx`, [{
+    name: '入金',
+    headers: ['入金日', '金額', 'どの請求か', '顧客', '料金の種類', '担当'],
+    rows: paymentSheetRows(items),
   }]);
 }
