@@ -187,12 +187,12 @@ describe('YuchoManagement', () => {
     expect(daySelect().querySelectorAll('option')).toHaveLength(28);
   });
 
-  it('決済CSVは選んだ日と管理料だけで出力を頼む', async () => {
+  it('金額入りCSVは選んだ日と管理料だけで出力を頼む', async () => {
     render(<YuchoManagement />);
     await waitFor(() => expect(screen.getAllByText('見本 太郎').length).toBeGreaterThan(0));
 
     fireEvent.change(daySelect(), { target: { value: '18' } });
-    fireEvent.click(screen.getByRole('button', { name: '決済CSV' }));
+    fireEvent.click(screen.getByRole('button', { name: '金額入りCSV' }));
 
     await waitFor(() =>
       expect(exportYuchoCsv).toHaveBeenCalledWith({
