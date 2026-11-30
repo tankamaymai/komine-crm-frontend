@@ -181,6 +181,20 @@ export default function YuchoManagement() {
   const exportableCount = summary?.exportableCount ?? 0;
   const exportableAmount = summary?.exportableAmount ?? 0;
   const excludedNoAccountCount = summary?.excludedNoAccountCount ?? 0;
+  const duplicateKanaPeople = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of management) {
+      if (!item.exportable) continue;
+      const kana = (item.accountKana ?? '').trim();
+      if (!kana) continue;
+      counts.set(kana, (counts.get(kana) ?? 0) + 1);
+    }
+    let people = 0;
+    for (const count of counts.values()) {
+      if (count > 1) people += count;
+    }
+    return people;
+  }, [management]);
   const zenginReady = data?.exportSettings?.zenginReady ?? false;
   const zenginMissing = data?.exportSettings?.missing ?? [];
 
@@ -201,7 +215,7 @@ export default function YuchoManagement() {
   });
 
   const fileLabel = (kind: YuchoExportKind) =>
-    kind === 'payer_master' ? '名簿CSV' : kind === 'zengin' ? '120文字ファイル' : '決済CSV';
+    kind === 'payer_master' ? '名簿CSV' : kind === 'zengin' ? '120文字ファイル' : '金額入りCSV';
 
   const openPreview = async (kind: YuchoExportKind) => {
     if (kind === 'zengin' && !zenginReady) {
@@ -364,47 +378,57 @@ export default function YuchoManagement() {
               </div>
             </div>
             {sendMethod === 'browser' ? (
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => openPreview('payer_master')}
-                  disabled={exportableCount === 0 || isLoading}
-                >
-                  <FileText className="w-4 h-4 mr-1.5" />
-                  名簿を見る
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleDownload('payer_master')}
-                  disabled={exportableCount === 0 || isLoading || isExporting}
-                >
-                  <Download className="w-4 h-4 mr-1.5" />
-                  名簿CSV
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => openPreview('debit')}
-                  disabled={exportableCount === 0 || isLoading}
-                >
-                  <FileText className="w-4 h-4 mr-1.5" />
-                  決済を見る
-                </Button>
-                <Button
-                  variant="ai"
-                  size="sm"
-                  onClick={() => handleDownload('debit')}
-                  disabled={exportableCount === 0 || isLoading || isExporting}
-                >
-                  {isExporting ? (
-                    <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
-                  ) : (
+              <div className="space-y-2">
+                <p className="text-xs text-hai">
+                  金額が入るのは「金額入りCSV」です。ゆうちょにログインしたあと、金額をまとめて入れる場所（外部データ入力）に、このファイルを載せてください。名簿CSVは名前と口座だけです。そちらに金額を足しても、ゆうちょは金額として読みません。名前のカナが、ゆうちょに登録してあるカナと同じ人だけ、金額が入ります。
+                </p>
+                {duplicateKanaPeople > 0 && (
+                  <p className="text-xs text-matsu">
+                    同じカナの人が{duplicateKanaPeople}人います。金額入りCSVは名前で人を探すので、ゆうちょは同じ名前の人全員に、その名前の行を全部付けます。金額が違う人は、このファイルでは分けられません。
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openPreview('payer_master')}
+                    disabled={exportableCount === 0 || isLoading}
+                  >
+                    <FileText className="w-4 h-4 mr-1.5" />
+                    名簿を見る
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleDownload('payer_master')}
+                    disabled={exportableCount === 0 || isLoading || isExporting}
+                  >
                     <Download className="w-4 h-4 mr-1.5" />
-                  )}
-                  決済CSV
-                </Button>
+                    名簿CSV
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openPreview('debit')}
+                    disabled={exportableCount === 0 || isLoading}
+                  >
+                    <FileText className="w-4 h-4 mr-1.5" />
+                    金額を見る
+                  </Button>
+                  <Button
+                    variant="ai"
+                    size="sm"
+                    onClick={() => handleDownload('debit')}
+                    disabled={exportableCount === 0 || isLoading || isExporting}
+                  >
+                    {isExporting ? (
+                      <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                    ) : (
+                      <Download className="w-4 h-4 mr-1.5" />
+                    )}
+                    金額入りCSV
+                  </Button>
+                </div>
               </div>
             ) : (
               <div className="space-y-2">
