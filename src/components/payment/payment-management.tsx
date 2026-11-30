@@ -17,6 +17,8 @@ import { showSuccess, showApiError, showError } from '@/lib/toast';
 import PageHeader from '@/components/page-header';
 import { StatCard } from '@/components/ui/stat-card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { downloadPaymentExcel } from '@/lib/billing-lists-excel';
+import { loadAllPages } from '@/lib/load-all-pages';
 import { PaymentListTable } from './payment-list-table';
 import { PaymentFormDialog } from './payment-form-dialog';
 
@@ -47,6 +49,8 @@ export default function PaymentManagement({
   const [error, setError] = useState<string | null>(null);
 
   const [orphanFilter, setOrphanFilter] = useState<OrphanFilter>('all');
+  const [isExcelDownloading, setIsExcelDownloading] = useState(false);
+  const [excelError, setExcelError] = useState<string | null>(null);
 
   const [showFormDialog, setShowFormDialog] = useState(false);
   const [editing, setEditing] = useState<Payment | null>(null);
@@ -55,6 +59,30 @@ export default function PaymentManagement({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deletingTarget, setDeletingTarget] = useState<Payment | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  const handleExcel = async () => {
+    setIsExcelDownloading(true);
+    setExcelError(null);
+    try {
+      const result = await loadAllPages((page) => getPayments({
+        page,
+        limit: 100,
+        contractPlotId,
+        customerId,
+        billingId,
+        orphan: orphanFilter === 'orphan' ? true : orphanFilter === 'linked' ? false : undefined,
+      }));
+      if (!result.ok) {
+        setExcelError(result.message);
+        return;
+      }
+      await downloadPaymentExcel(result.items);
+    } catch {
+      setExcelError('Excelの作成に失敗しました');
+    } finally {
+      setIsExcelDownloading(false);
+    }
+  };
 
   const fetchList = useCallback(async () => {
     setIsLoading(true);
@@ -160,6 +188,15 @@ export default function PaymentManagement({
 
       <div className="flex-1 overflow-auto">
         <div className="flex items-center justify-end gap-2 px-3 md:px-6 py-3 border-b border-gin bg-kinari">
+          <button
+            type="button"
+            onClick={() => { void handleExcel(); }}
+            disabled={isExcelDownloading || total === 0}
+            className="inline-flex items-center justify-center border border-matsu text-matsu hover:bg-matsu-50 rounded-elegant px-3 py-1.5 text-sm font-medium disabled:opacity-50"
+          >
+            {isExcelDownloading ? '作成中...' : 'エクセルで落とす'}
+          </button>
+          {excelError && <span className="text-sm text-beni">{excelError}</span>}
           <button
             onClick={() => {
               setEditing(null);
