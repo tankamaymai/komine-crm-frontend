@@ -180,13 +180,17 @@ export default function YuchoManagement() {
   // 実際にCSV（振替ファイル）へ出力される件数・金額と、口座未登録で除外される件数（#172）
   const exportableCount = summary?.exportableCount ?? 0;
   const exportableAmount = summary?.exportableAmount ?? 0;
+  const amountExportableCount = summary?.amountExportableCount ?? exportableCount;
+  const amountExportableAmount = summary?.amountExportableAmount ?? exportableAmount;
   const excludedNoAccountCount = summary?.excludedNoAccountCount ?? 0;
   const duplicateKanaPeople = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of management) {
-      if (!item.exportable) continue;
       const kana = (item.accountKana ?? '').trim();
-      if (!kana) continue;
+      if (!kana || item.billingAmount <= 0) continue;
+      const inAmountFile =
+        item.exportable || (item.billingInfo?.bankName ?? '').includes('ゆうちょ');
+      if (!inAmountFile) continue;
       counts.set(kana, (counts.get(kana) ?? 0) + 1);
     }
     let people = 0;
@@ -264,11 +268,14 @@ export default function YuchoManagement() {
             ? `yucho-zengin-${billingYear}-${monthKey}-management`
             : `yucho-debit-${billingYear}-${monthKey}-management`;
       downloadBlob(`${name}.${ext}`, blob);
+      const outputCount = kind === 'debit' ? amountExportableCount : exportableCount;
       const excludedNote =
-        excludedNoAccountCount > 0 ? `（口座未登録${excludedNoAccountCount}件は除外）` : '';
+        kind !== 'debit' && excludedNoAccountCount > 0
+          ? `（口座番号が無い${excludedNoAccountCount}人は除外）`
+          : '';
       showSuccess(
         `${fileLabel(kind)}を出力しました`,
-        `${periodLabel} ${exportableCount}件出力${excludedNote}`,
+        `${periodLabel} ${outputCount}件出力${excludedNote}`,
       );
       setPreviewOpen(false);
     } catch (e) {
@@ -381,6 +388,9 @@ export default function YuchoManagement() {
               <div className="space-y-2">
                 <p className="text-xs text-hai">
                   金額が入るのは「金額入りCSV」です。ゆうちょにログインしたあと、金額をまとめて入れる場所（外部データ入力）に、このファイルを載せてください。名簿CSVは名前と口座だけです。そちらに金額を足しても、ゆうちょは金額として読みません。名前のカナが、ゆうちょに登録してあるカナと同じ人だけ、金額が入ります。
+                  {exportableCount === 0 && amountExportableCount > 0
+                    ? ' 口座の記号・番号が空でも、ゆうちょ銀行でカナがある人は金額入りCSVに出ます。名簿CSVと120文字ファイルは、記号と番号が無いと作れません。'
+                    : ''}
                 </p>
                 {duplicateKanaPeople > 0 && (
                   <p className="text-xs text-matsu">
@@ -410,7 +420,7 @@ export default function YuchoManagement() {
                     variant="outline"
                     size="sm"
                     onClick={() => openPreview('debit')}
-                    disabled={exportableCount === 0 || isLoading}
+                    disabled={amountExportableCount === 0 || isLoading}
                   >
                     <FileText className="w-4 h-4 mr-1.5" />
                     金額を見る
@@ -419,7 +429,7 @@ export default function YuchoManagement() {
                     variant="ai"
                     size="sm"
                     onClick={() => handleDownload('debit')}
-                    disabled={exportableCount === 0 || isLoading || isExporting}
+                    disabled={amountExportableCount === 0 || isLoading || isExporting}
                   >
                     {isExporting ? (
                       <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
@@ -527,10 +537,14 @@ export default function YuchoManagement() {
               <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
               <div className="text-sm">
                 <p className="font-medium">
-                  {excludedNoAccountCount}人は、ゆうちょの口座番号が無いので引き落としファイルに入りません
+                  {exportableCount === 0 && amountExportableCount > 0
+                    ? `記号・番号が入っている人はいません。金額入りCSVは${amountExportableCount}人作れます`
+                    : `${excludedNoAccountCount}人は、ゆうちょの口座番号が無いので名簿と120文字ファイルに入りません`}
                 </p>
                 <p className="text-xs mt-0.5">
-                  一覧の {totalCount}人のうち、ファイルに出るのは {exportableCount}人です。記号・番号が「—」の人は、窓口や振込など、別の方法で請求してください。
+                  {exportableCount === 0 && amountExportableCount > 0
+                    ? 'ゆうちょ銀行で、名前のカナがある人です。名簿CSVと120文字ファイルは、記号と番号を入れてから作れます。'
+                    : `一覧の ${totalCount}人のうち、口座番号があるのは ${exportableCount}人です。記号・番号が「—」の人は、金額入りCSVにはカナがあれば出ます。`}
                 </p>
               </div>
             </div>
@@ -548,11 +562,13 @@ export default function YuchoManagement() {
           />
           <StatCard
             label="ファイルに出る分"
-            value={formatYen(exportableAmount)}
+            value={formatYen(sendMethod === 'browser' ? amountExportableAmount : exportableAmount)}
             description={
-              excludedNoAccountCount > 0
-                ? `全${totalCount}件のうち${exportableCount}件`
-                : `${exportableCount}件`
+              sendMethod === 'browser'
+                ? `金額入りCSV ${amountExportableCount}件`
+                : excludedNoAccountCount > 0
+                  ? `全${totalCount}件のうち${exportableCount}件`
+                  : `${exportableCount}件`
             }
             icon={<Landmark className="w-4 h-4" />}
             theme="ai"
@@ -580,8 +596,12 @@ export default function YuchoManagement() {
         isOpen={previewOpen}
         onClose={() => setPreviewOpen(false)}
         title={`${fileLabel(previewKind)}のプレビュー`}
-        description={`${periodLabel} ${fileLabel(previewKind)}（出力${exportableCount}件 / ${formatYen(exportableAmount)}${
-          excludedNoAccountCount > 0 ? ` ・口座未登録${excludedNoAccountCount}件は除外` : ''
+        description={`${periodLabel} ${fileLabel(previewKind)}（出力${
+          previewKind === 'debit' ? amountExportableCount : exportableCount
+        }件 / ${formatYen(previewKind === 'debit' ? amountExportableAmount : exportableAmount)}${
+          previewKind !== 'debit' && excludedNoAccountCount > 0
+            ? ` ・口座番号が無い${excludedNoAccountCount}人は除外`
+            : ''
         }）`}
         size="full"
         footer={
@@ -592,7 +612,10 @@ export default function YuchoManagement() {
             <Button
               variant="ai"
               onClick={() => handleDownload(previewKind)}
-              disabled={exportableCount === 0 || isExporting}
+              disabled={
+                (previewKind === 'debit' ? amountExportableCount : exportableCount) === 0 ||
+                isExporting
+              }
             >
               {isExporting ? (
                 <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
