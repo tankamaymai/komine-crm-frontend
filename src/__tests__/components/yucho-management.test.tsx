@@ -187,6 +187,35 @@ describe('YuchoManagement', () => {
     expect(daySelect().querySelectorAll('option')).toHaveLength(28);
   });
 
+  it('口座番号が無くても、金額入りCSVは押せて、名簿CSVは押せない', async () => {
+    getYuchoBilling.mockResolvedValue({
+      ...billingResponse,
+      data: {
+        ...billingResponse.data,
+        summary: {
+          ...billingResponse.data.summary,
+          exportableCount: 0,
+          exportableAmount: 0,
+          excludedNoAccountCount: 1,
+          amountExportableCount: 1,
+          amountExportableAmount: 12000,
+        },
+      },
+    });
+
+    render(<YuchoManagement />);
+    const amountButton = await screen.findByRole('button', { name: '金額入りCSV' });
+    expect(amountButton).toBeEnabled();
+    expect(screen.getByRole('button', { name: '名簿CSV' })).toBeDisabled();
+
+    fireEvent.click(amountButton);
+    await waitFor(() =>
+      expect(exportYuchoCsv).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'debit', category: 'management' }),
+      ),
+    );
+  });
+
   it('金額入りCSVは選んだ日と管理料だけで出力を頼む', async () => {
     render(<YuchoManagement />);
     await waitFor(() => expect(screen.getAllByText('見本 太郎').length).toBeGreaterThan(0));

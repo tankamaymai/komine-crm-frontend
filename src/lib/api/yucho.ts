@@ -61,6 +61,10 @@ export interface YuchoBillingSummary {
   exportableCount: number;
   /** 実際にCSVへ出力される金額の合計 */
   exportableAmount: number;
+  /** 金額入りCSVに出る件数。口座番号が無くても、ゆうちょ銀行でカナがある人を含む */
+  amountExportableCount?: number;
+  /** 金額入りCSVに出る金額の合計 */
+  amountExportableAmount?: number;
   /** 口座未登録のため振替ファイルから除外される件数（請求漏れ検知用） */
   excludedNoAccountCount: number;
   byCategory: {
