@@ -268,7 +268,7 @@ export default function YuchoManagement() {
             ? `yucho-zengin-${billingYear}-${monthKey}-management`
             : `yucho-debit-${billingYear}-${monthKey}-management`;
       downloadBlob(`${name}.${ext}`, blob);
-      const outputCount = kind === 'debit' ? amountExportableCount : exportableCount;
+      const outputCount = kind === 'zengin' ? exportableCount : amountExportableCount;
       const excludedNote =
         kind !== 'debit' && excludedNoAccountCount > 0
           ? `（口座番号が無い${excludedNoAccountCount}人は除外）`
@@ -389,7 +389,7 @@ export default function YuchoManagement() {
                 <p className="text-xs text-hai">
                   金額が入るのは「金額入りCSV」です。ゆうちょにログインしたあと、金額をまとめて入れる場所（外部データ入力）に、このファイルを載せてください。名簿CSVは名前と口座だけです。そちらに金額を足しても、ゆうちょは金額として読みません。名前のカナが、ゆうちょに登録してあるカナと同じ人だけ、金額が入ります。
                   {exportableCount === 0 && amountExportableCount > 0
-                    ? ' 口座の記号・番号が空でも、ゆうちょ銀行でカナがある人は金額入りCSVに出ます。名簿CSVと120文字ファイルは、記号と番号が無いと作れません。'
+                    ? ' 口座の記号・番号が空でも、名簿CSVと金額入りCSVを落とせます。店番と口座番号が空の人は、その欄が空です。ゆうちょの名簿登録は、その欄が空だと受け取りません。'
                     : ''}
                 </p>
                 {duplicateKanaPeople > 0 && (
@@ -402,7 +402,7 @@ export default function YuchoManagement() {
                     variant="outline"
                     size="sm"
                     onClick={() => openPreview('payer_master')}
-                    disabled={exportableCount === 0 || isLoading}
+                    disabled={amountExportableCount === 0 || isLoading}
                   >
                     <FileText className="w-4 h-4 mr-1.5" />
                     名簿を見る
@@ -411,7 +411,7 @@ export default function YuchoManagement() {
                     variant="outline"
                     size="sm"
                     onClick={() => handleDownload('payer_master')}
-                    disabled={exportableCount === 0 || isLoading || isExporting}
+                    disabled={amountExportableCount === 0 || isLoading || isExporting}
                   >
                     <Download className="w-4 h-4 mr-1.5" />
                     名簿CSV
@@ -538,12 +538,12 @@ export default function YuchoManagement() {
               <div className="text-sm">
                 <p className="font-medium">
                   {exportableCount === 0 && amountExportableCount > 0
-                    ? `記号・番号が入っている人はいません。金額入りCSVは${amountExportableCount}人作れます`
-                    : `${excludedNoAccountCount}人は、ゆうちょの口座番号が無いので名簿と120文字ファイルに入りません`}
+                    ? `記号・番号が入っている人はいません。名簿CSVと金額入りCSVは${amountExportableCount}人落とせます`
+                    : `${excludedNoAccountCount}人は、ゆうちょの口座番号が無いので名簿の口座欄と120文字ファイルに入りません`}
                 </p>
                 <p className="text-xs mt-0.5">
                   {exportableCount === 0 && amountExportableCount > 0
-                    ? 'ゆうちょ銀行で、名前のカナがある人です。名簿CSVと120文字ファイルは、記号と番号を入れてから作れます。'
+                    ? 'ゆうちょ銀行で、名前のカナがある人です。店番と口座番号は空欄です。120文字ファイルは、記号と番号を入れてから作れます。'
                     : `一覧の ${totalCount}人のうち、口座番号があるのは ${exportableCount}人です。記号・番号が「—」の人は、金額入りCSVにはカナがあれば出ます。`}
                 </p>
               </div>
@@ -597,9 +597,9 @@ export default function YuchoManagement() {
         onClose={() => setPreviewOpen(false)}
         title={`${fileLabel(previewKind)}のプレビュー`}
         description={`${periodLabel} ${fileLabel(previewKind)}（出力${
-          previewKind === 'debit' ? amountExportableCount : exportableCount
-        }件 / ${formatYen(previewKind === 'debit' ? amountExportableAmount : exportableAmount)}${
-          previewKind !== 'debit' && excludedNoAccountCount > 0
+          previewKind === 'zengin' ? exportableCount : amountExportableCount
+        }件 / ${formatYen(previewKind === 'zengin' ? exportableAmount : amountExportableAmount)}${
+          previewKind === 'zengin' && excludedNoAccountCount > 0
             ? ` ・口座番号が無い${excludedNoAccountCount}人は除外`
             : ''
         }）`}
@@ -613,7 +613,7 @@ export default function YuchoManagement() {
               variant="ai"
               onClick={() => handleDownload(previewKind)}
               disabled={
-                (previewKind === 'debit' ? amountExportableCount : exportableCount) === 0 ||
+                (previewKind === 'zengin' ? exportableCount : amountExportableCount) === 0 ||
                 isExporting
               }
             >

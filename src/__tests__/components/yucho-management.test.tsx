@@ -187,7 +187,7 @@ describe('YuchoManagement', () => {
     expect(daySelect().querySelectorAll('option')).toHaveLength(28);
   });
 
-  it('口座番号が無くても、金額入りCSVは押せて、名簿CSVは押せない', async () => {
+  it('口座番号が無くても、金額入りCSVと名簿CSVを落とせる', async () => {
     getYuchoBilling.mockResolvedValue({
       ...billingResponse,
       data: {
@@ -204,11 +204,17 @@ describe('YuchoManagement', () => {
     });
 
     render(<YuchoManagement />);
-    const amountButton = await screen.findByRole('button', { name: '金額入りCSV' });
-    expect(amountButton).toBeEnabled();
-    expect(screen.getByRole('button', { name: '名簿CSV' })).toBeDisabled();
+    const rosterButton = await screen.findByRole('button', { name: '名簿CSV' });
+    await waitFor(() => expect(rosterButton).toBeEnabled());
+    expect(screen.getByRole('button', { name: '金額入りCSV' })).toBeEnabled();
+    fireEvent.click(rosterButton);
+    await waitFor(() =>
+      expect(exportYuchoCsv).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'payer_master', category: 'management' }),
+      ),
+    );
 
-    fireEvent.click(amountButton);
+    fireEvent.click(screen.getByRole('button', { name: '金額入りCSV' }));
     await waitFor(() =>
       expect(exportYuchoCsv).toHaveBeenCalledWith(
         expect.objectContaining({ kind: 'debit', category: 'management' }),
