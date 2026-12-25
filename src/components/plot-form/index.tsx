@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useForm, useFieldArray, Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
-  plotFormSchema,
+  createPlotFormSchema,
+  getRequiredContractFields,
   defaultPlotFormData,
   plotDetailToFormData,
 } from '@/lib/validations/plot-form';
@@ -22,6 +23,7 @@ import { showWarning } from '@/lib/toast';
 import type { PlotFormProps, MasterData } from './types';
 import { BasicInfoTab } from './BasicInfoTab';
 import { resolveBaseName } from '@/lib/legacy-grave-labels';
+import { isLegacyPlotNumber } from '@/lib/legacy-plot-display';
 import { WorkBillingTab } from './WorkBillingTab';
 import { ContactsTab } from './ContactsTab';
 import { BurialInfoTab } from './BurialInfoTab';
@@ -57,6 +59,22 @@ export default function PlotForm({ plotDetail, onSave, isLoading }: PlotFormProp
     isLoading: isMasterLoading,
   };
 
+  const initialFormData = useMemo(
+    () => (plotDetail ? plotDetailToFormData(plotDetail) : null),
+    [plotDetail]
+  );
+  const originalSaleContract = initialFormData?.saleContract;
+  const formSchema = useMemo(
+    () => createPlotFormSchema(initialFormData ?? undefined),
+    [initialFormData]
+  );
+
+  // 移行データの内部用の番号（legacy-XXXX）は見せず、いつもの番号を見るだけの形で出す（null は番号なし）
+  const physicalPlot = plotDetail?.physicalPlot;
+  const readOnlyPlotNumber = isLegacyPlotNumber(physicalPlot?.plotNumber)
+    ? physicalPlot?.displayNumber?.trim() || null
+    : undefined;
+
   const {
     register,
     handleSubmit,
@@ -66,7 +84,7 @@ export default function PlotForm({ plotDetail, onSave, isLoading }: PlotFormProp
     control,
     reset,
   } = useForm<PlotFormData>({
-    resolver: zodResolver(plotFormSchema) as Resolver<PlotFormData>,
+    resolver: zodResolver(formSchema) as Resolver<PlotFormData>,
     defaultValues: plotDetail
       ? plotDetailToFormData(plotDetail)
       : defaultPlotFormData,
@@ -102,8 +120,6 @@ export default function PlotForm({ plotDetail, onSave, isLoading }: PlotFormProp
   const [showPreview, setShowPreview] = useState(false);
   // 変更理由（#261）。編集時の確認ダイアログでプリセット＋自由入力を受け付ける
   const [changeReason, setChangeReason] = useState('');
-
-  const initialFormData = plotDetail ? plotDetailToFormData(plotDetail) : null;
 
   const onSubmit = (data: PlotFormData) => {
     setPreviewData(data);
@@ -407,7 +423,12 @@ export default function PlotForm({ plotDetail, onSave, isLoading }: PlotFormProp
 
         <TabsContent value="basic-info" className="mt-6">
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
-            <BasicInfoTab {...tabBaseProps} legacyBaseName={resolveBaseName(plotDetail?.graveType)} />
+            <BasicInfoTab
+              {...tabBaseProps}
+              legacyBaseName={resolveBaseName(plotDetail?.graveType)}
+              requiredContractFields={getRequiredContractFields(originalSaleContract)}
+              readOnlyPlotNumber={readOnlyPlotNumber}
+            />
             <FeeInfoTab {...tabBaseProps} />
           </div>
         </TabsContent>

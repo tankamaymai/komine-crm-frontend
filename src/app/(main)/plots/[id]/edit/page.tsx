@@ -11,7 +11,7 @@ import { showError, showApiSuccess, showApiError } from '@/lib/toast';
 import PlotForm from '@/components/plot-form';
 import PageHeader from '@/components/page-header';
 import { DesktopOnlyGate } from '@/components/desktop-only-gate';
-import { LegacyAwareValue } from '@/components/legacy-aware-value';
+import { isLegacyPlotNumber } from '@/lib/legacy-plot-display';
 import { usePlotDetail } from '@/hooks/usePlots';
 
 export default function EditPlotPage() {
@@ -25,7 +25,7 @@ export default function EditPlotPage() {
   const handleSave = async (data: PlotFormData, changeReason?: string) => {
     setIsLoading(true);
     try {
-      const request = plotFormDataToUpdateRequest(data);
+      const request = plotFormDataToUpdateRequest(data, plotDetail?.physicalPlot.plotNumber);
       // 変更理由（#261）。指定があれば本更新で記録される履歴の変更事由に反映される
       if (changeReason) {
         request.changeReason = changeReason;
@@ -79,15 +79,13 @@ export default function EditPlotPage() {
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
           </svg>
           <Link href={`/plots/${plotId}`} className="hover:text-matsu transition-colors truncate">
-            {/* 表示用区画番号を優先・legacy-* は「整備中」ミュート表示 #158/#164 */}
-            {plotDetail?.physicalPlot ? (
-              <LegacyAwareValue
-                value={plotDetail.physicalPlot.displayNumber || plotDetail.physicalPlot.plotNumber}
-                kind="plotNumber"
-              />
-            ) : (
-              '区画詳細'
-            )}
+            {/* いつもの番号を優先し、内部用の番号（legacy-XXXX）は見せない */}
+            {plotDetail?.physicalPlot
+              ? plotDetail.physicalPlot.displayNumber?.trim() ||
+                (isLegacyPlotNumber(plotDetail.physicalPlot.plotNumber)
+                  ? '番号なしの区画'
+                  : plotDetail.physicalPlot.plotNumber)
+              : '区画詳細'}
           </Link>
           <svg className="w-4 h-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />

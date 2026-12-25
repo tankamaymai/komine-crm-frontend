@@ -7,7 +7,8 @@ import { SelectItem } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Gender, PaymentStatus } from '@komine/types';
-import { defaultApplicant } from '@/lib/validations/plot-form';
+import { defaultApplicant, getRequiredContractFields } from '@/lib/validations/plot-form';
+import type { RequiredContractFields } from '@/lib/validations/plot-form';
 import { VacantPlotPicker } from './VacantPlotPicker';
 import { AdditionalPlotsFields } from './AdditionalPlotsFields';
 import { digitsOnly } from '@/lib/format';
@@ -22,7 +23,18 @@ export function BasicInfoTab({
   masterData,
   isEditing = false,
   legacyBaseName,
-}: PlotTabBaseProps & { legacyBaseName?: string | null }) {
+  requiredContractFields = getRequiredContractFields(),
+  readOnlyPlotNumber,
+}: PlotTabBaseProps & {
+  legacyBaseName?: string | null;
+  /** 必須の印を付ける項目。省略時は新規登録と同じくすべて必須 */
+  requiredContractFields?: RequiredContractFields;
+  /**
+   * 渡すと、区画番号は入力欄にせずこの番号を出す（内部用の番号 legacy-XXXX を見せないため）。
+   * null は、いつもの番号がまだ無い区画
+   */
+  readOnlyPlotNumber?: string | null;
+}) {
   // マスタデータから期→区画名のマッピングを構築
   const { periods, sectionsByPeriod } = useMemo(() => {
     const items = masterData?.sectionNames || [];
@@ -72,8 +84,22 @@ export function BasicInfoTab({
               新規登録は手入力を不可とし空き区画から選ばせる。存在しない区画・既に
               契約のある区画の登録ミスを防ぐため。
               編集時は選択式にしない。既存データにレガシー由来の値（legacy-XXXX、
-              「28、29/2」等）が入っており、選択肢に無いため保存できなくなる。 */}
-          {isEditing || viewMode ? (
+              「28、29/2」等）が入っており、選択肢に無いため保存できなくなる。
+              legacy-XXXX の区画は、いつもの番号を見るだけの形で出す。 */}
+          {readOnlyPlotNumber !== undefined ? (
+            <div>
+              <ViewModeField
+                label="区画番号"
+                viewMode
+                value={readOnlyPlotNumber ?? '区画番号はまだ登録されていません'}
+              />
+              {readOnlyPlotNumber === null && (
+                <p className="text-xs text-hai mt-1">
+                  この画面では番号を登録できません。ほかの項目は、このまま直して保存できます。
+                </p>
+              )}
+            </div>
+          ) : isEditing || viewMode ? (
             <ViewModeField
               label="区画番号"
               viewMode={viewMode}
@@ -263,7 +289,7 @@ export function BasicInfoTab({
           <ViewModeField
             label="承諾書番号"
             viewMode={viewMode}
-            required
+            required={requiredContractFields.acceptanceNumber}
             register={register('saleContract.acceptanceNumber')}
             error={errors.saleContract?.acceptanceNumber?.message}
             placeholder="例: 1476"
@@ -272,7 +298,7 @@ export function BasicInfoTab({
           <ViewModeField
             label="許可日"
             viewMode={viewMode}
-            required
+            required={requiredContractFields.permitDate}
             type="date"
             register={register('saleContract.permitDate')}
             error={errors.saleContract?.permitDate?.message}
@@ -281,7 +307,7 @@ export function BasicInfoTab({
           <ViewModeField
             label="開始年月日"
             viewMode={viewMode}
-            required
+            required={requiredContractFields.startDate}
             type="date"
             register={register('saleContract.startDate')}
             error={errors.saleContract?.startDate?.message}

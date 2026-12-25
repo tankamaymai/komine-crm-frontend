@@ -732,4 +732,122 @@ describe('PlotForm', () => {
     });
     expect(onSave).not.toHaveBeenCalled();
   });
+
+  it('承諾書番号・許可日・開始年月日が空の契約でも、電話番号だけ直して保存できる', async () => {
+    const user = userEvent.setup();
+    const onSave = jest.fn();
+    render(<PlotForm plotDetail={makePlotDetail()} onSave={onSave} onCancel={jest.fn()} />);
+
+    const phoneInput = screen.getByDisplayValue('09012345678');
+    await user.clear(phoneInput);
+    await user.type(phoneInput, '08011112222');
+    await user.click(screen.getByRole('button', { name: '更新' }));
+    await user.click(await screen.findByRole('button', { name: '確認して更新' }));
+
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledTimes(1);
+    });
+    expect(onSave.mock.calls[0][0].customer.phoneNumber).toBe('08011112222');
+  });
+
+  it('もともと入っていた承諾書番号は、消して保存できない', async () => {
+    const user = userEvent.setup();
+    const detail = makePlotDetail({ acceptanceNumber: '1476' });
+    render(<PlotForm plotDetail={detail} onSave={jest.fn()} onCancel={jest.fn()} />);
+
+    await user.clear(screen.getByDisplayValue('1476'));
+    await user.click(screen.getByRole('button', { name: '更新' }));
+
+    expect((await screen.findAllByText(/承諾書番号を入力してください/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText('更新内容の確認')).not.toBeInTheDocument();
+  });
+
+  it('契約の情報が後から届いても、届いた内容を基準に判定する', async () => {
+    const user = userEvent.setup();
+    const props = { onSave: jest.fn(), onCancel: jest.fn() };
+    const { rerender } = render(<PlotForm plotDetail={makePlotDetail()} {...props} />);
+    rerender(<PlotForm plotDetail={makePlotDetail({ acceptanceNumber: '1476' })} {...props} />);
+
+    await user.clear(await screen.findByDisplayValue('1476'));
+    await user.click(screen.getByRole('button', { name: '更新' }));
+
+    expect((await screen.findAllByText(/承諾書番号を入力してください/)).length).toBeGreaterThan(0);
+  });
+
+  it('必須の印（＊）は、もともと入っていた項目だけに付く', () => {
+    const detail = makePlotDetail({ acceptanceNumber: '1476' });
+    render(<PlotForm plotDetail={detail} onSave={jest.fn()} onCancel={jest.fn()} />);
+
+    expect(screen.getByText('承諾書番号')).toHaveTextContent('承諾書番号 *');
+    expect(screen.getByText('許可日')).not.toHaveTextContent('*');
+    expect(screen.getByText('開始年月日')).not.toHaveTextContent('*');
+  });
+
+  it('新規登録では、承諾書番号・許可日・開始年月日のすべてに必須の印（＊）が付く', () => {
+    render(<PlotForm onSave={jest.fn()} onCancel={jest.fn()} />);
+
+    expect(screen.getByText('承諾書番号')).toHaveTextContent('承諾書番号 *');
+    expect(screen.getByText('許可日')).toHaveTextContent('許可日 *');
+    expect(screen.getByText('開始年月日')).toHaveTextContent('開始年月日 *');
+  });
+
+  describe('旧システムから移した区画（内部用の番号が legacy-）', () => {
+    const makeLegacyDetail = (displayNumber: string | null) => {
+      const detail = makePlotDetail();
+      return makePlotDetail({
+        physicalPlot: { ...detail.physicalPlot, plotNumber: 'legacy-1234', displayNumber },
+      });
+    };
+
+    it('いつもの番号を見るだけの形で出し、legacy- は見せない', () => {
+      const { container } = render(
+        <PlotForm plotDetail={makeLegacyDetail('A-100')} onSave={jest.fn()} onCancel={jest.fn()} />
+      );
+
+      expect(screen.getByText('A-100')).toBeInTheDocument();
+      expect(screen.queryByPlaceholderText('例: A-001')).not.toBeInTheDocument();
+      expect(screen.queryByDisplayValue(/legacy-/)).not.toBeInTheDocument();
+      expect(container).not.toHaveTextContent('legacy-');
+    });
+
+    it('いつもの番号が無い区画では、未登録であることと、そのまま保存できることを伝える', () => {
+      const { container } = render(
+        <PlotForm plotDetail={makeLegacyDetail(null)} onSave={jest.fn()} onCancel={jest.fn()} />
+      );
+
+      expect(screen.getByText('区画番号はまだ登録されていません')).toBeInTheDocument();
+      expect(
+        screen.getByText('この画面では番号を登録できません。ほかの項目は、このまま直して保存できます。')
+      ).toBeInTheDocument();
+      expect(container).not.toHaveTextContent('legacy-');
+    });
+
+    it('いつもの番号がある区画では、未登録の説明を出さない', () => {
+      render(
+        <PlotForm plotDetail={makeLegacyDetail('A-100')} onSave={jest.fn()} onCancel={jest.fn()} />
+      );
+
+      expect(screen.queryByText(/この画面では番号を登録できません/)).not.toBeInTheDocument();
+    });
+
+    it.each(['A-100', null])('電話番号だけ直して保存でき、内部用の番号は変わらない（いつもの番号: %s）', async (displayNumber) => {
+      const user = userEvent.setup();
+      const onSave = jest.fn();
+      render(<PlotForm plotDetail={makeLegacyDetail(displayNumber)} onSave={onSave} onCancel={jest.fn()} />);
+
+      const phoneInput = screen.getByDisplayValue('09012345678');
+      await user.clear(phoneInput);
+      await user.type(phoneInput, '08011112222');
+      await user.click(screen.getByRole('button', { name: '更新' }));
+      const confirm = await screen.findByRole('button', { name: '確認して更新' });
+      expect(document.body).not.toHaveTextContent('legacy-');
+      await user.click(confirm);
+
+      await waitFor(() => {
+        expect(onSave).toHaveBeenCalledTimes(1);
+      });
+      expect(onSave.mock.calls[0][0].customer.phoneNumber).toBe('08011112222');
+      expect(onSave.mock.calls[0][0].physicalPlot.plotNumber).toBe('legacy-1234');
+    });
+  });
 });

@@ -9,6 +9,7 @@ import {
   buriedPersonSchema,
   collectiveBurialSchema,
   plotFormSchema,
+  createPlotFormSchema,
   plotUpdateFormSchema,
   defaultPhysicalPlot,
   defaultContractPlot,
@@ -558,6 +559,85 @@ describe('plot-form.ts - Zodスキーマバリデーション', () => {
         // yearMonthSchema の preprocess で正規化された値が出力される
         expect(result.data.managementFee?.lastBillingMonth).toBe('2024年4月');
       }
+    });
+  });
+
+  describe('承諾書番号・許可日・開始日の必須チェック', () => {
+    const REQUIRED_MESSAGES = [
+      ['acceptanceNumber', '承諾書番号を入力してください'],
+      ['permitDate', '許可日を入力してください'],
+      ['startDate', '開始日を入力してください'],
+    ] as const;
+    const EMPTY = { acceptanceNumber: '', permitDate: '', startDate: '' };
+
+    const withSaleContract = (values: Partial<typeof EMPTY>) => ({
+      ...validPlotFormData(),
+      saleContract: { ...validSaleContract(), ...values },
+    });
+    const messagesOf = (result: ReturnType<typeof plotFormSchema.safeParse>) =>
+      result.success ? [] : result.error.issues.map((issue) => issue.message);
+
+    it.each(REQUIRED_MESSAGES)('新規登録では %s が空だと止める', (field, message) => {
+      const result = plotFormSchema.safeParse(withSaleContract({ [field]: '' }));
+      expect(messagesOf(result)).toEqual([message]);
+    });
+
+    it('修正では、もともと3つとも空なら空のまま通す', () => {
+      const result = createPlotFormSchema({ saleContract: EMPTY }).safeParse(withSaleContract(EMPTY));
+      expect(messagesOf(result)).toEqual([]);
+    });
+
+    it.each(REQUIRED_MESSAGES)('修正では、もともと入っていた %s を消すと止める', (field, message) => {
+      const result = createPlotFormSchema({ saleContract: validSaleContract() }).safeParse(
+        withSaleContract({ [field]: '' })
+      );
+      expect(messagesOf(result)).toEqual([message]);
+    });
+
+    it('修正では、項目ごとに判定する（空だった番号は通し、入っていた許可日は消せない）', () => {
+      const original = { ...validSaleContract(), acceptanceNumber: '' };
+      const result = createPlotFormSchema({ saleContract: original }).safeParse(
+        withSaleContract({ acceptanceNumber: '', permitDate: '' })
+      );
+      expect(messagesOf(result)).toEqual(['許可日を入力してください']);
+    });
+  });
+
+  describe('修正時の区画番号の書式チェック', () => {
+    const FORMAT_MESSAGE = '区画番号は半角英大文字・数字・ハイフンで入力してください';
+    const withPlotNumber = (plotNumber: string) => {
+      const data = validPlotFormData();
+      return { ...data, physicalPlot: { ...data.physicalPlot, id: undefined, plotNumber } };
+    };
+    const messagesOf = (result: ReturnType<typeof plotFormSchema.safeParse>) =>
+      result.success ? [] : result.error.issues.map((issue) => issue.message);
+
+    // legacy-1234: 旧システムからの移行 / 凛A-1: 空き区画の範囲一括登録
+    it.each(['legacy-1234', '凛A-1'])('番号を変えていなければ %s のままでも通す', (plotNumber) => {
+      const original = withPlotNumber(plotNumber);
+      expect(messagesOf(createPlotFormSchema(original).safeParse(original))).toEqual([]);
+    });
+
+    it('番号を書き換えたときは書式を確かめる', () => {
+      const schema = createPlotFormSchema(withPlotNumber('legacy-1234'));
+      expect(messagesOf(schema.safeParse(withPlotNumber('legacy-9999')))).toEqual([FORMAT_MESSAGE]);
+      expect(messagesOf(schema.safeParse(withPlotNumber('A-100')))).toEqual([]);
+    });
+  });
+
+  describe('修正時に送る区画番号', () => {
+    it('番号を変えていなければ送らない（裏側の書式チェックで止まるため）', () => {
+      const data = validPlotFormData();
+      data.physicalPlot.plotNumber = 'legacy-1234';
+      const request = plotFormDataToUpdateRequest(data, 'legacy-1234');
+      expect(request.physicalPlot?.plotNumber).toBeUndefined();
+      expect(request.physicalPlot?.areaName).toBe(data.physicalPlot.areaName);
+    });
+
+    it('番号を書き換えたら新しい番号を送る', () => {
+      const data = validPlotFormData();
+      data.physicalPlot.plotNumber = 'A-101';
+      expect(plotFormDataToUpdateRequest(data, 'A-100').physicalPlot?.plotNumber).toBe('A-101');
     });
   });
 
