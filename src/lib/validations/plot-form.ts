@@ -107,74 +107,102 @@ export const additionalPlotFormSchema = z
 
 const PLOT_NUMBER_PATTERN = /^[A-Z0-9-]+$/;
 
+/** 承諾書番号・許可日・開始日。新規登録では必須（昔の契約登録と同じ）。 */
+const CONTRACT_IDENTITY_FIELDS = [
+  { field: 'acceptanceNumber', message: '承諾書番号を入力してください' },
+  { field: 'permitDate', message: '許可日を入力してください' },
+  { field: 'startDate', message: '開始日を入力してください' },
+] as const;
+
+type ContractIdentityField = (typeof CONTRACT_IDENTITY_FIELDS)[number]['field'];
+type ContractIdentityValues = Partial<Record<ContractIdentityField, string | null>>;
+export type RequiredContractFields = Record<ContractIdentityField, boolean>;
+
+const isBlank = (value: string | null | undefined) => !value?.trim();
+
+/**
+ * 承諾書番号・許可日・開始日のうち、どれを必須にするか。
+ * 旧システムから移した契約には空のものがあり、必須のままだと電話番号などの修正も保存できない。
+ * そのため修正では、もともと入っていた項目だけを必須にする（空だった項目は空のまま、入っていた項目は消せない）。
+ */
+export function getRequiredContractFields(
+  originalSaleContract?: ContractIdentityValues
+): RequiredContractFields {
+  const isRequired = (field: ContractIdentityField) =>
+    !originalSaleContract || !isBlank(originalSaleContract[field]);
+  return {
+    acceptanceNumber: isRequired('acceptanceNumber'),
+    permitDate: isRequired('permitDate'),
+    startDate: isRequired('startDate'),
+  };
+}
+
 /**
  * 新規登録・編集で使うフォームのスキーマ。
  * 1つ目の区画は空き区画から選んだ id を持つ（無いと裏側が同じ番号の区画を新しく作ろうとして止まる）。
  * 選んだ区画の番号は移行データの legacy-XXXX のこともあるため、書式チェックは手入力（id なし）のときだけ行う。
+ * original は修正前の内容。渡すと、触っていない古い値を理由に保存を止めない:
+ * - もともと空だった承諾書番号・許可日・開始日は空のまま通す
+ * - 区画番号は変えたときだけ書式を確かめる（移行データの legacy-XXXX や、範囲一括登録の「凛A-1」があるため）
  */
-export const plotFormSchema = sharedPlotFormSchema
-  .extend({
-    physicalPlot: sharedPhysicalPlotSchema.extend({
-      id: z.string().optional(),
-      plotNumber: z
-        .string()
-        .min(1, '区画番号は必須です')
-        .max(50, '区画番号は50文字以内で入力してください'),
-    }),
-    additionalPlots: z
-      .array(additionalPlotFormSchema)
-      .max(
-        MAX_PLOTS_PER_REGISTRATION - 1,
-        `一度に登録できる区画は${MAX_PLOTS_PER_REGISTRATION}件までです`
-      )
-      .default([]),
-  })
-  .superRefine((data, ctx) => {
-    if (!data.physicalPlot.id && !PLOT_NUMBER_PATTERN.test(data.physicalPlot.plotNumber)) {
-      ctx.addIssue({
-        code: 'custom',
-        message: '区画番号は半角英大文字・数字・ハイフンで入力してください',
-        path: ['physicalPlot', 'plotNumber'],
-      });
-    }
+export function createPlotFormSchema(original?: {
+  physicalPlot?: { plotNumber: string };
+  saleContract: ContractIdentityValues;
+}) {
+  const required = getRequiredContractFields(original?.saleContract);
+  const originalPlotNumber = original?.physicalPlot?.plotNumber;
 
-    const acceptanceNumber = data.saleContract.acceptanceNumber?.trim() ?? '';
-    if (!acceptanceNumber) {
-      ctx.addIssue({
-        code: 'custom',
-        message: '承諾書番号を入力してください',
-        path: ['saleContract', 'acceptanceNumber'],
-      });
-    }
-    if (!data.saleContract.permitDate) {
-      ctx.addIssue({
-        code: 'custom',
-        message: '許可日を入力してください',
-        path: ['saleContract', 'permitDate'],
-      });
-    }
-    if (!data.saleContract.startDate) {
-      ctx.addIssue({
-        code: 'custom',
-        message: '開始日を入力してください',
-        path: ['saleContract', 'startDate'],
-      });
-    }
-
-    const seen = new Set<string>();
-    if (data.physicalPlot.id) seen.add(data.physicalPlot.id);
-    data.additionalPlots.forEach((extra, index) => {
-      if (!extra.physicalPlotId) return;
-      if (seen.has(extra.physicalPlotId)) {
+  return sharedPlotFormSchema
+    .extend({
+      physicalPlot: sharedPhysicalPlotSchema.extend({
+        id: z.string().optional(),
+        plotNumber: z
+          .string()
+          .min(1, '区画番号は必須です')
+          .max(50, '区画番号は50文字以内で入力してください'),
+      }),
+      additionalPlots: z
+        .array(additionalPlotFormSchema)
+        .max(
+          MAX_PLOTS_PER_REGISTRATION - 1,
+          `一度に登録できる区画は${MAX_PLOTS_PER_REGISTRATION}件までです`
+        )
+        .default([]),
+    })
+    .superRefine((data, ctx) => {
+      const { id: plotId, plotNumber } = data.physicalPlot;
+      if (!plotId && plotNumber !== originalPlotNumber && !PLOT_NUMBER_PATTERN.test(plotNumber)) {
         ctx.addIssue({
           code: 'custom',
-          message: 'この区画はすでに選んでいます',
-          path: ['additionalPlots', index, 'physicalPlotId'],
+          message: '区画番号は半角英大文字・数字・ハイフンで入力してください',
+          path: ['physicalPlot', 'plotNumber'],
         });
       }
-      seen.add(extra.physicalPlotId);
+
+      for (const { field, message } of CONTRACT_IDENTITY_FIELDS) {
+        if (required[field] && isBlank(data.saleContract[field])) {
+          ctx.addIssue({ code: 'custom', message, path: ['saleContract', field] });
+        }
+      }
+
+      const seen = new Set<string>();
+      if (data.physicalPlot.id) seen.add(data.physicalPlot.id);
+      data.additionalPlots.forEach((extra, index) => {
+        if (!extra.physicalPlotId) return;
+        if (seen.has(extra.physicalPlotId)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'この区画はすでに選んでいます',
+            path: ['additionalPlots', index, 'physicalPlotId'],
+          });
+        }
+        seen.add(extra.physicalPlotId);
+      });
     });
-  });
+}
+
+/** 新規登録用。承諾書番号・許可日・開始日はすべて必須。 */
+export const plotFormSchema = createPlotFormSchema();
 
 export type AdditionalPlotFormData = z.infer<typeof additionalPlotFormSchema>;
 export type PlotFormData = z.infer<typeof plotFormSchema>;
@@ -524,13 +552,20 @@ export function plotFormDataToCreateRequest(formData: PlotFormData): CreatePlotR
 
 /**
  * PlotUpdateFormData を UpdatePlotRequest に変換
+ *
+ * originalPlotNumber（修正前の区画番号）と同じ番号は送らない。裏側にも書式チェックがあり、
+ * 移行データの legacy-XXXX などを送り返すと、番号に触っていない修正まで止まる。
  */
-export function plotFormDataToUpdateRequest(formData: PlotUpdateFormData): UpdatePlotRequest {
+export function plotFormDataToUpdateRequest(
+  formData: PlotUpdateFormData,
+  originalPlotNumber?: string
+): UpdatePlotRequest {
   const request: UpdatePlotRequest = {};
 
   if (formData.physicalPlot) {
+    const { plotNumber } = formData.physicalPlot;
     request.physicalPlot = {
-      plotNumber: formData.physicalPlot.plotNumber || undefined,
+      plotNumber: plotNumber && plotNumber !== originalPlotNumber ? plotNumber : undefined,
       areaName: formData.physicalPlot.areaName || undefined,
       areaSqm: formData.physicalPlot.areaSqm,
       notes: formData.physicalPlot.notes ?? undefined,
