@@ -801,6 +801,111 @@ describe('plot-form.ts - Zodスキーマバリデーション', () => {
       });
     });
 
+    // 送らないと裏側は「変更なし」と受け取り、「更新しました」と出るのに値が残る
+    it('契約の項目を空にしたら、空にしたことを送る', () => {
+      const original = validPlotFormData();
+      Object.assign(original.saleContract, {
+        reservationDate: '2024-01-01',
+        acceptanceNumber: 'S-001',
+        acceptanceDate: '2024-01-02',
+        permitDate: '2024-01-03',
+        permitNumber: 'S-001',
+        startDate: '2024-01-04',
+        staffInCharge: '見本太郎',
+        agentName: '見本次郎',
+        notes: 'メモ',
+      });
+      const request = requestFor(original, (data) => {
+        Object.assign(data.saleContract, {
+          reservationDate: '',
+          acceptanceNumber: '',
+          acceptanceDate: '',
+          permitDate: '',
+          permitNumber: '',
+          startDate: '',
+          staffInCharge: '',
+          agentName: '',
+          notes: '',
+        });
+      });
+      expect(request).toEqual({
+        saleContract: {
+          // 日付と番号は、裏側が null を受け取れない
+          reservationDate: '',
+          acceptanceNumber: '',
+          acceptanceDate: '',
+          permitDate: '',
+          permitNumber: '',
+          startDate: '',
+          staffInCharge: null,
+          agentName: null,
+          notes: null,
+        },
+      });
+    });
+
+    const personValues = {
+      birthDate: '1970-01-01',
+      gender: Gender.Male,
+      addressLine2: '見本ビル',
+      registeredPostalCode: '1234567',
+      registeredAddress: '見本県',
+      phoneNumber: '0312345678',
+      faxNumber: '0312345679',
+      email: 'sample@example.com',
+      notes: 'メモ',
+    };
+    const emptied = (values: object, empty: unknown) =>
+      Object.fromEntries(Object.keys(values).map((key) => [key, empty]));
+
+    it('契約者の項目を空にしたら、空にしたことを送る', () => {
+      const original = validPlotFormData();
+      Object.assign(original.customer, personValues);
+      expect(
+        requestFor(original, (data) => { Object.assign(data.customer, emptied(personValues, '')); })
+      ).toEqual({ customer: emptied(personValues, null) });
+    });
+
+    it('申込者の項目を空にしたら、空にしたことを送る', () => {
+      const values = { ...personValues, postalCode: '1234567', address: '見本県' };
+      const original = fullForm();
+      Object.assign(original.applicant!, values);
+      expect(
+        requestFor(original, (data) => { Object.assign(data.applicant!, emptied(values, '')); })
+      ).toEqual({ applicant: emptied(values, null) });
+    });
+
+    it('勤務先の備考を空にしたら、空文字を送る（裏側が null を受け取れないため）', () => {
+      const original = fullForm();
+      original.workInfo!.notes = 'メモ';
+      expect(requestFor(original, (data) => { data.workInfo!.notes = ''; })).toEqual({
+        customer: {},
+        workInfo: { notes: '' },
+      });
+      expect(requestFor(original, (data) => { data.workInfo!.notes = null; })).toEqual({
+        customer: {},
+        workInfo: { notes: '' },
+      });
+    });
+
+    it('区画の備考を空にしたら、空文字を送る', () => {
+      const original = validPlotFormData();
+      original.physicalPlot = { ...original.physicalPlot, notes: 'メモ', areaSqm: 5 };
+      expect(requestFor(original, (data) => { data.physicalPlot.notes = ''; })).toEqual({
+        physicalPlot: { notes: '', areaSqm: 5 },
+      });
+    });
+
+    it('最終納骨者の印を、付けても外しても送る', () => {
+      const original = fullForm();
+      const marked = requestFor(original, (data) => { data.buriedPersons![0].isFinalBurial = true; });
+      expect(marked.buriedPersons).toEqual([{ id: 'bp-1', name: '見本一郎', isFinalBurial: true }]);
+
+      original.buriedPersons![0].isFinalBurial = true;
+      const cleared = requestFor(original, (data) => { data.buriedPersons![0].isFinalBurial = false; });
+      expect(cleared.buriedPersons).toEqual([{ id: 'bp-1', name: '見本一郎', isFinalBurial: false }]);
+    });
+
     it('申込者を直したら変えた項目だけ、削除したら null を送る', () => {
       expect(requestFor(fullForm(), (data) => { data.applicant!.phoneNumber = '0312345678'; })).toEqual({
         applicant: { phoneNumber: '0312345678' },
@@ -818,10 +923,10 @@ describe('plot-form.ts - Zodスキーマバリデーション', () => {
       expect(Object.keys(request).sort()).toEqual(['buriedPersons', 'collectiveBurial']);
     });
 
-    it('勤務先の空の備考は送らない（裏側が null を受け取れず、保存が止まるため）', () => {
+    it('勤務先の空の備考は、null ではなく空文字で送る（裏側が null を受け取れず、保存が止まるため）', () => {
       const added = requestFor(validPlotFormData(), (data) => { data.workInfo = fullForm().workInfo; });
       expect(added.workInfo.companyName).toBe('見本商店');
-      expect(added.workInfo).not.toHaveProperty('notes');
+      expect(added.workInfo.notes).toBe('');
     });
 
     it('勤務先だけ直したときは、空の契約者を添える（裏側は契約者が届いたときだけ勤務先を保存するため）', () => {
@@ -1053,6 +1158,13 @@ describe('plotFormDataToCreateRequest', () => {
     expect(request.familyContacts![0].faxNumber).toBeUndefined(); // null → undefined
   });
 
+  it('新規登録でも、最終納骨者の印を送る', () => {
+    const formData = validPlotFormData();
+    formData.buriedPersons = [{ name: '見本一郎', isFinalBurial: true }];
+
+    expect(plotFormDataToCreateRequest(formData).buriedPersons![0].isFinalBurial).toBe(true);
+  });
+
   it('buriedPersonsの配列マッピング', () => {
     const formData = validPlotFormData();
     formData.buriedPersons = [
@@ -1232,7 +1344,7 @@ describe('plotFormDataToUpdateRequest', () => {
     const formData: PlotUpdateFormData = { workInfo };
     const request = plotFormDataToUpdateRequest(formData);
 
-    expect(request.workInfo).toEqual({ ...workInfo, notes: undefined });
+    expect(request.workInfo).toEqual({ ...workInfo, notes: '' });
   });
 
   it('familyContactsの配列にidを含める', () => {
@@ -1464,6 +1576,23 @@ describe('plotDetailToFormData', () => {
     expect(formData.saleContract.paymentStatus).toBe(PaymentStatus.Paid);
     expect(formData.saleContract.reservationDate).toBe('');
     expect(formData.saleContract.notes).toBeNull();
+  });
+
+  // 読み込みで落とすと、ほかの人を直して保存しただけで印が消える
+  it('緊急連絡先と最終納骨者の印を読み込む', () => {
+    const detail = makePlotDetail({
+      familyContacts: [
+        { id: 'fc-1', name: '見本花子', relationship: '妻', emergencyContactFlag: true },
+        { id: 'fc-2', name: '見本次郎', relationship: '子' },
+      ] as unknown as PlotDetailResponse['familyContacts'],
+      buriedPersons: [
+        { id: 'bp-1', name: '見本一郎', isFinalBurial: true },
+      ] as unknown as PlotDetailResponse['buriedPersons'],
+    });
+    const formData = plotDetailToFormData(detail);
+
+    expect(formData.familyContacts!.map((fc) => fc.emergencyContactFlag)).toEqual([true, false]);
+    expect(formData.buriedPersons![0].isFinalBurial).toBe(true);
   });
 
   it('null日付は空文字に変換される', () => {

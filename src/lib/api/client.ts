@@ -3,6 +3,7 @@
  * 環境変数に基づいてモックデータとリアルAPIを切り替える
  */
 
+import { clearPlotDetailCache } from './plot-detail-cache';
 import { ApiResponse, ApiErrorResponse } from './types';
 
 // 環境設定
@@ -307,6 +308,18 @@ export async function apiRequest<T>(
 }
 
 /**
+ * 書き込みのリクエスト。返事が失敗やタイムアウトでも保存されている場合があるため、
+ * 結果にかかわらず、覚えている区画の内容を忘れる。
+ */
+async function apiWrite<T>(...args: Parameters<typeof apiRequest>): Promise<ApiResponse<T>> {
+  try {
+    return await apiRequest<T>(...args);
+  } finally {
+    clearPlotDetailCache();
+  }
+}
+
+/**
  * GETリクエスト
  */
 export async function apiGet<T>(
@@ -339,7 +352,7 @@ export async function apiPost<T>(
   data?: unknown,
   timeoutMs?: number
 ): Promise<ApiResponse<T>> {
-  return apiRequest<T>(
+  return apiWrite<T>(
     endpoint,
     {
       method: 'POST',
@@ -357,7 +370,7 @@ export async function apiPut<T>(
   endpoint: string,
   data?: unknown
 ): Promise<ApiResponse<T>> {
-  return apiRequest<T>(endpoint, {
+  return apiWrite<T>(endpoint, {
     method: 'PUT',
     body: data ? JSON.stringify(data) : undefined,
   });
@@ -367,7 +380,7 @@ export async function apiPut<T>(
  * DELETEリクエスト
  */
 export async function apiDelete<T>(endpoint: string): Promise<ApiResponse<T>> {
-  return apiRequest<T>(endpoint, { method: 'DELETE' });
+  return apiWrite<T>(endpoint, { method: 'DELETE' });
 }
 
 /**

@@ -581,6 +581,7 @@ export function plotFormDataToCreateRequest(formData: PlotFormData): CreatePlotR
       reportDate: bp.reportDate || undefined,
       religion: bp.religion || undefined,
       validityPeriodYearsOverride: bp.validityPeriodYearsOverride ?? undefined,
+      isFinalBurial: bp.isFinalBurial,
       notes: bp.notes || undefined,
     })),
     constructionInfos: formData.constructionInfos?.map((ci) => ({
@@ -674,6 +675,8 @@ export function plotFormDataToUpdateRequest(
 }
 
 function buildUpdateRequest(formData: PlotUpdateFormData): UpdatePlotRequest {
+  // 空の項目を undefined にすると、裏側は「変更なし」と受け取り、値が残ったまま
+  // 「更新しました」と出る。空にしたことが伝わる値（null か ''）で送る。
   const request: UpdatePlotRequest = {};
 
   if (formData.physicalPlot) {
@@ -702,15 +705,16 @@ function buildUpdateRequest(formData: PlotUpdateFormData): UpdatePlotRequest {
       contractDate: formData.saleContract.contractDate,
       price: formData.saleContract.price,
       paymentStatus: formData.saleContract.paymentStatus,
-      reservationDate: formData.saleContract.reservationDate || undefined,
-      acceptanceNumber: formData.saleContract.acceptanceNumber || undefined,
-      acceptanceDate: formData.saleContract.acceptanceDate || undefined,
-      staffInCharge: formData.saleContract.staffInCharge || undefined,
-      agentName: formData.saleContract.agentName || undefined,
-      permitDate: formData.saleContract.permitDate || undefined,
-      permitNumber: formData.saleContract.acceptanceNumber || undefined,
-      startDate: formData.saleContract.startDate || undefined,
-      notes: formData.saleContract.notes || undefined,
+      // 日付と番号は、裏側が null を受け取れない
+      reservationDate: formData.saleContract.reservationDate || '',
+      acceptanceNumber: formData.saleContract.acceptanceNumber || '',
+      acceptanceDate: formData.saleContract.acceptanceDate || '',
+      staffInCharge: formData.saleContract.staffInCharge || null,
+      agentName: formData.saleContract.agentName || null,
+      permitDate: formData.saleContract.permitDate || '',
+      permitNumber: formData.saleContract.acceptanceNumber || '',
+      startDate: formData.saleContract.startDate || '',
+      notes: formData.saleContract.notes || null,
     };
   }
 
@@ -718,22 +722,22 @@ function buildUpdateRequest(formData: PlotUpdateFormData): UpdatePlotRequest {
     request.customer = {
       name: formData.customer.name,
       nameKana: formData.customer.nameKana,
-      birthDate: formData.customer.birthDate || undefined,
-      gender: formData.customer.gender || undefined,
+      birthDate: formData.customer.birthDate || null,
+      gender: formData.customer.gender || null,
       postalCode: formData.customer.postalCode,
       address: formData.customer.address,
-      addressLine2: formData.customer.addressLine2 || undefined,
-      registeredPostalCode: formData.customer.registeredPostalCode || undefined,
-      registeredAddress: formData.customer.registeredAddress || undefined,
+      addressLine2: formData.customer.addressLine2 || null,
+      registeredPostalCode: formData.customer.registeredPostalCode || null,
+      registeredAddress: formData.customer.registeredAddress || null,
       phoneNumber: formData.customer.phoneNumber || null,
-      faxNumber: formData.customer.faxNumber || undefined,
-      email: formData.customer.email || undefined,
+      faxNumber: formData.customer.faxNumber || null,
+      email: formData.customer.email || null,
       bankName: formData.customer.bankName ?? null,
       branchName: formData.customer.branchName ?? null,
       accountType: formData.customer.accountType ?? null,
       accountNumber: formData.customer.accountNumber ?? null,
       accountHolder: formData.customer.accountHolder ?? null,
-      notes: formData.customer.notes || undefined,
+      notes: formData.customer.notes || null,
     };
   }
 
@@ -743,17 +747,17 @@ function buildUpdateRequest(formData: PlotUpdateFormData): UpdatePlotRequest {
       request.applicant = {
         name: formData.applicant.name,
         nameKana: formData.applicant.nameKana,
-        birthDate: formData.applicant.birthDate || undefined,
-        gender: formData.applicant.gender || undefined,
-        postalCode: formData.applicant.postalCode || undefined,
-        address: formData.applicant.address || undefined,
-        addressLine2: formData.applicant.addressLine2 || undefined,
-        registeredPostalCode: formData.applicant.registeredPostalCode || undefined,
-        registeredAddress: formData.applicant.registeredAddress || undefined,
-        phoneNumber: formData.applicant.phoneNumber || undefined,
-        faxNumber: formData.applicant.faxNumber || undefined,
-        email: formData.applicant.email || undefined,
-        notes: formData.applicant.notes || undefined,
+        birthDate: formData.applicant.birthDate || null,
+        gender: formData.applicant.gender || null,
+        postalCode: formData.applicant.postalCode || null,
+        address: formData.applicant.address || null,
+        addressLine2: formData.applicant.addressLine2 || null,
+        registeredPostalCode: formData.applicant.registeredPostalCode || null,
+        registeredAddress: formData.applicant.registeredAddress || null,
+        phoneNumber: formData.applicant.phoneNumber || null,
+        faxNumber: formData.applicant.faxNumber || null,
+        email: formData.applicant.email || null,
+        notes: formData.applicant.notes || null,
       };
     } else {
       request.applicant = null;
@@ -761,10 +765,10 @@ function buildUpdateRequest(formData: PlotUpdateFormData): UpdatePlotRequest {
   }
 
   // オプショナルセクション
-  // 勤務先の備考だけは、裏側が null を受け取れない
+  // 勤務先の備考は、裏側が null を受け取れない
   request.workInfo = formData.workInfo && {
     ...formData.workInfo,
-    notes: formData.workInfo.notes ?? undefined,
+    notes: formData.workInfo.notes ?? '',
   };
   request.usageFee = formData.usageFee;
   request.managementFee = formData.managementFee;
@@ -811,6 +815,7 @@ function buildUpdateRequest(formData: PlotUpdateFormData): UpdatePlotRequest {
       reportDate: bp.reportDate || undefined,
       religion: bp.religion || undefined,
       validityPeriodYearsOverride: bp.validityPeriodYearsOverride ?? undefined,
+      isFinalBurial: bp.isFinalBurial,
       notes: bp.notes || undefined,
     }));
   }
@@ -997,7 +1002,9 @@ export function plotDetailToFormData(detail: PlotDetailResponse): PlotFormData {
       : null,
     familyContacts: detail.familyContacts.map((fc) => ({
       id: fc.id,
-      emergencyContactFlag: false,
+      // 共有の型にはまだ無いが、裏側は返す
+      emergencyContactFlag:
+        (fc as { emergencyContactFlag?: boolean }).emergencyContactFlag ?? false,
       name: fc.name,
       nameKana: fc.nameKana || null,
       birthDate: toDateOnly(fc.birthDate) || null,
@@ -1031,6 +1038,7 @@ export function plotDetailToFormData(detail: PlotDetailResponse): PlotFormData {
       reportDate: toDateOnly(bp.reportDate) || null,
       religion: bp.religion || null,
       validityPeriodYearsOverride: bp.validityPeriodYearsOverride ?? null,
+      isFinalBurial: bp.isFinalBurial ?? false,
       notes: bp.notes,
     })),
     constructionInfos: detail.constructionInfos.map((ci) => ({

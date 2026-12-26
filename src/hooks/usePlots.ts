@@ -7,26 +7,8 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { PlotDetailResponse } from '@komine/types';
+import { getCachedPlotDetail, startCachingPlotDetail } from '@/lib/api/plot-detail-cache';
 import { getPlotById } from '@/lib/api/plots';
-
-// ===== 詳細キャッシュ =====
-
-const DETAIL_CACHE_TTL = 2 * 60 * 1000; // 2分
-const detailCache = new Map<string, { data: PlotDetailResponse; timestamp: number }>();
-
-function getCachedDetail(id: string): PlotDetailResponse | null {
-  const cached = detailCache.get(id);
-  if (!cached) return null;
-  if (Date.now() - cached.timestamp > DETAIL_CACHE_TTL) {
-    detailCache.delete(id);
-    return null;
-  }
-  return cached.data;
-}
-
-function saveCachedDetail(id: string, data: PlotDetailResponse): void {
-  detailCache.set(id, { data, timestamp: Date.now() });
-}
 
 // ===== usePlotDetail: 区画詳細フック =====
 
@@ -39,7 +21,7 @@ interface UsePlotDetailReturn {
 
 export function usePlotDetail(id: string | null): UsePlotDetailReturn {
   // キャッシュから初期値を取得（stale-while-revalidate）
-  const cachedData = id ? getCachedDetail(id) : null;
+  const cachedData = id ? getCachedPlotDetail(id) : null;
   const [plot, setPlot] = useState<PlotDetailResponse | null>(cachedData);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,11 +44,12 @@ export function usePlotDetail(id: string | null): UsePlotDetailReturn {
     setError(null);
 
     try {
+      const saveToCache = startCachingPlotDetail(id);
       const response = await getPlotById(id, { includeHistory: true });
 
       if (response.success) {
         setPlot(response.data);
-        saveCachedDetail(id, response.data);
+        saveToCache(response.data);
         restoredFromDetailCache.current = false;
       } else {
         setError(response.error.message);
@@ -93,7 +76,7 @@ export function usePlotDetail(id: string | null): UsePlotDetailReturn {
   // IDが変わったらキャッシュから即座に表示
   useEffect(() => {
     if (id) {
-      const cached = getCachedDetail(id);
+      const cached = getCachedPlotDetail(id);
       if (cached) {
         setPlot(cached);
         restoredFromDetailCache.current = true;
