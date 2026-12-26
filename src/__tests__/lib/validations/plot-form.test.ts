@@ -15,6 +15,7 @@ import {
   defaultContractPlot,
   defaultSaleContract,
   defaultCustomer,
+  defaultApplicant,
   defaultPlotFormData,
   plotFormDataToCreateRequest,
   plotFormDataToUpdateRequest,
@@ -625,19 +626,213 @@ describe('plot-form.ts - Zodスキーマバリデーション', () => {
     });
   });
 
-  describe('修正時に送る区画番号', () => {
-    it('番号を変えていなければ送らない（裏側の書式チェックで止まるため）', () => {
-      const data = validPlotFormData();
-      data.physicalPlot.plotNumber = 'legacy-1234';
-      const request = plotFormDataToUpdateRequest(data, 'legacy-1234');
-      expect(request.physicalPlot?.plotNumber).toBeUndefined();
-      expect(request.physicalPlot?.areaName).toBe(data.physicalPlot.areaName);
+  describe('修正時に、触っていない古い値で止めない', () => {
+    const issuesOf = (original: PlotFormData, current: PlotFormData) => {
+      const result = createPlotFormSchema(original).safeParse(current);
+      return result.success
+        ? []
+        : result.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`);
+    };
+    const family = (values: Record<string, unknown> = {}) => ({
+      id: 'fc-1',
+      emergencyContactFlag: false,
+      name: '見本花子',
+      birthDate: null,
+      relationship: '妻',
+      email: null,
+      ...values,
+    });
+    const legacyForm = (): PlotFormData => ({
+      ...validPlotFormData(),
+      physicalPlot: { ...validPhysicalPlot(), areaName: '', areaSqm: 0 },
+      contractPlot: { contractAreaSqm: 0, locationDescription: null },
+      customer: {
+        ...validCustomer(),
+        nameKana: 'みほん',
+        postalCode: '',
+        address: '',
+        phoneNumber: '123',
+        email: 'なし',
+      },
+      applicant: { ...defaultApplicant, name: '見本花子', nameKana: '' },
+      familyContacts: [family({ relationship: '', email: 'なし' })],
+      collectiveBurial: { burialCapacity: 0, validityPeriodYears: 0, billingAmount: null, notes: null },
     });
 
-    it('番号を書き換えたら新しい番号を送る', () => {
-      const data = validPlotFormData();
-      data.physicalPlot.plotNumber = 'A-101';
-      expect(plotFormDataToUpdateRequest(data, 'A-100').physicalPlot?.plotNumber).toBe('A-101');
+    it('同じ内容でも、新規登録では止める', () => {
+      expect(plotFormSchema.safeParse(legacyForm()).success).toBe(false);
+    });
+
+    it('何も変えていなければ通し、値もそのまま残す', () => {
+      const result = createPlotFormSchema(legacyForm()).safeParse(legacyForm());
+      expect(result.error?.issues ?? []).toEqual([]);
+      expect(result.data).toMatchObject({
+        physicalPlot: { areaName: '', areaSqm: 0 },
+        customer: { nameKana: 'みほん', postalCode: '' },
+        applicant: { name: '見本花子', nameKana: '' },
+      });
+    });
+
+    it('入力欄を通って文字になった数字や、空欄になった null も「変えていない」とみなす', () => {
+      const current = legacyForm();
+      current.contractPlot = { contractAreaSqm: '0' as unknown as number, locationDescription: '' };
+      expect(issuesOf(legacyForm(), current)).toEqual([]);
+    });
+
+    it('変えた値は数字に直して返す', () => {
+      const current = legacyForm();
+      current.contractPlot.contractAreaSqm = '1.8' as unknown as number;
+      const result = createPlotFormSchema(legacyForm()).safeParse(current);
+      expect(result.data?.contractPlot.contractAreaSqm).toBe(1.8);
+    });
+
+    it('書き換えた項目は、これまでどおり確かめる', () => {
+      const current = legacyForm();
+      current.customer.nameKana = 'みほんたろう';
+      expect(issuesOf(legacyForm(), current)).toEqual([
+        'customer.nameKana: 氏名カナはカタカナで入力してください',
+      ]);
+    });
+
+    it('入っていた値を消したときは止め、ほかの必須チェックも一緒に知らせる', () => {
+      const current = validPlotFormData();
+      current.physicalPlot.areaName = '';
+      current.saleContract.acceptanceNumber = '';
+      expect(issuesOf(validPlotFormData(), current)).toEqual([
+        'physicalPlot.areaName: 区画は必須です',
+        'saleContract.acceptanceNumber: 承諾書番号を入力してください',
+      ]);
+    });
+
+    it('新しく足した申込者は、すべて確かめる', () => {
+      const current = validPlotFormData();
+      current.applicant = { ...defaultApplicant, name: '見本花子' };
+      expect(issuesOf(validPlotFormData(), current)).toContain(
+        'applicant.nameKana: 氏名カナは必須です'
+      );
+    });
+
+    it('申込者の氏名が空のままほかを直すときは、氏名も入れてもらう（氏名が空だと登録の解除になるため）', () => {
+      const original = { ...legacyForm(), applicant: { ...defaultApplicant, name: '', nameKana: '' } };
+      expect(issuesOf(original, original)).toEqual([]);
+      expect(
+        issuesOf(original, {
+          ...original,
+          applicant: { ...original.applicant, phoneNumber: '0312345678' },
+        })
+      ).toEqual(['applicant.name: 申込者の氏名を入力してください']);
+    });
+
+    it('面積が0の区画でほかの区画情報を直すときは、面積も入れてもらう', () => {
+      const current = legacyForm();
+      current.physicalPlot.notes = 'メモ';
+      expect(issuesOf(legacyForm(), current)).toEqual([
+        'physicalPlot.areaSqm: 面積は正の数値で入力してください',
+      ]);
+    });
+
+    describe('家族連絡先', () => {
+      const withFamily = (...familyContacts: ReturnType<typeof family>[]) => ({
+        ...validPlotFormData(),
+        familyContacts,
+      });
+
+      it('直した人は、続柄が空のままだと止める（裏側が空の人を保存しないため）', () => {
+        expect(
+          issuesOf(
+            withFamily(family({ relationship: '' })),
+            withFamily(family({ relationship: '', name: '見本葉子' }))
+          )
+        ).toEqual(['familyContacts.0.relationship: 続柄は必須です']);
+      });
+
+      it('ほかの人を足したとき、触っていない人の続柄が空でも止めない', () => {
+        const old = family({ relationship: '' });
+        expect(
+          issuesOf(withFamily(old), withFamily(old, family({ id: undefined, name: '見本次郎' })))
+        ).toEqual([]);
+      });
+
+      it('一覧を変えたときは、裏側が受け取れない値を先に知らせる', () => {
+        const old = family({ email: 'なし' });
+        expect(
+          issuesOf(withFamily(old), withFamily(old, family({ id: undefined, name: '見本次郎' })))
+        ).toEqual(['familyContacts.0.email: 正しいメールアドレスを入力してください']);
+      });
+    });
+  });
+
+  describe('修正時に送る内容', () => {
+    const requestFor = (original: PlotFormData, change: (data: PlotFormData) => void) => {
+      const current: PlotFormData = JSON.parse(JSON.stringify(original));
+      change(current);
+      return JSON.parse(JSON.stringify(plotFormDataToUpdateRequest(current, original)));
+    };
+    const fullForm = (): PlotFormData => ({
+      ...validPlotFormData(),
+      applicant: { ...defaultApplicant, name: '見本花子', nameKana: '' },
+      workInfo: {
+        companyName: '見本商店',
+        companyNameKana: '',
+        workAddress: '',
+        workPostalCode: '',
+        workPhoneNumber: '',
+        dmSetting: DmSetting.Allow,
+        addressType: AddressType.Home,
+        notes: null,
+      },
+      buriedPersons: [{ id: 'bp-1', name: '見本一郎', age: null }],
+      collectiveBurial: { burialCapacity: 2, validityPeriodYears: 13, billingAmount: null, notes: null },
+    });
+
+    it('変えていなければ何も送らない（申込者の登録も外さない）', () => {
+      expect(requestFor(fullForm(), () => {})).toEqual({});
+      expect(requestFor(validPlotFormData(), () => {})).toEqual({});
+    });
+
+    it('書き換えた区画番号は送る。面積は、省くと裏側が3.6にするので必ず添える', () => {
+      const original = fullForm();
+      original.physicalPlot = { ...original.physicalPlot, plotNumber: 'legacy-1234', areaSqm: 5 };
+      expect(requestFor(original, (data) => { data.physicalPlot.plotNumber = 'A-101'; })).toEqual({
+        physicalPlot: { plotNumber: 'A-101', areaSqm: 5 },
+      });
+      expect(requestFor(original, (data) => { data.physicalPlot.notes = 'メモ'; })).toEqual({
+        physicalPlot: { notes: 'メモ', areaSqm: 5 },
+      });
+    });
+
+    it('申込者を直したら変えた項目だけ、削除したら null を送る', () => {
+      expect(requestFor(fullForm(), (data) => { data.applicant!.phoneNumber = '0312345678'; })).toEqual({
+        applicant: { phoneNumber: '0312345678' },
+      });
+      expect(requestFor(fullForm(), (data) => { data.applicant = null; })).toEqual({ applicant: null });
+    });
+
+    it('埋葬者と合祀は、一部を変えたら全体を送る（裏側が全体を入れ替えるため）', () => {
+      const request = requestFor(fullForm(), (data) => {
+        data.buriedPersons!.push({ name: '見本次郎' });
+        data.collectiveBurial!.burialCapacity = 3;
+      });
+      expect(request.buriedPersons).toEqual([{ id: 'bp-1', name: '見本一郎' }, { name: '見本次郎' }]);
+      expect(request.collectiveBurial).toMatchObject({ burialCapacity: 3, validityPeriodYears: 13 });
+      expect(Object.keys(request).sort()).toEqual(['buriedPersons', 'collectiveBurial']);
+    });
+
+    it('勤務先の空の備考は送らない（裏側が null を受け取れず、保存が止まるため）', () => {
+      const added = requestFor(validPlotFormData(), (data) => { data.workInfo = fullForm().workInfo; });
+      expect(added.workInfo.companyName).toBe('見本商店');
+      expect(added.workInfo).not.toHaveProperty('notes');
+    });
+
+    it('勤務先だけ直したときは、空の契約者を添える（裏側は契約者が届いたときだけ勤務先を保存するため）', () => {
+      expect(requestFor(fullForm(), (data) => { data.workInfo!.companyName = '見本工業'; })).toEqual({
+        customer: {},
+        workInfo: { companyName: '見本工業' },
+      });
+      expect(requestFor(fullForm(), (data) => { data.workInfo = null; })).toEqual({
+        customer: {},
+        workInfo: null,
+      });
     });
   });
 
@@ -1037,7 +1232,7 @@ describe('plotFormDataToUpdateRequest', () => {
     const formData: PlotUpdateFormData = { workInfo };
     const request = plotFormDataToUpdateRequest(formData);
 
-    expect(request.workInfo).toBe(workInfo); // 参照一致
+    expect(request.workInfo).toEqual({ ...workInfo, notes: undefined });
   });
 
   it('familyContactsの配列にidを含める', () => {

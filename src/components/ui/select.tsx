@@ -2,7 +2,20 @@ import * as React from "react"
 import * as SelectPrimitive from "@radix-ui/react-select"
 import { cn } from "@/lib/utils"
 
-const Select = SelectPrimitive.Root
+/**
+ * 本番で使う版の部品は、選択肢が後から並んだときなどに、だれも操作していなくても
+ * 「空を選んだ」と知らせてくる。空の選択肢は作れない（SelectItem の value="" は禁止）ので、
+ * 空の知らせは操作ではないとみなして無視する。受け取ると、入っていた値が消える。
+ */
+const Select = ({
+  onValueChange,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof SelectPrimitive.Root>) => (
+  <SelectPrimitive.Root
+    onValueChange={onValueChange && ((value: string) => { if (value) onValueChange(value) })}
+    {...props}
+  />
+)
 
 const SelectGroup = SelectPrimitive.Group
 
