@@ -20,6 +20,9 @@ const nextConfig: NextConfig = {
     root: path.join(__dirname, ".."),
     resolveAlias: {
       zod: "./node_modules/zod",
+      // Excel の書き出しはブラウザだけで行うので、サーバー側の組み立てでもブラウザ用の版を使う。
+      // Node 用の版は unzipper（圧縮ファイルの展開）を読み込み、使わない @aws-sdk/client-s3 を探して組み立てが止まる。
+      exceljs: "exceljs/dist/exceljs.min.js",
     },
   },
   async rewrites() {
