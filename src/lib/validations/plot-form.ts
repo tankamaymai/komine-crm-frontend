@@ -23,11 +23,26 @@ import type {
   PlotDetailResponse,
 } from '@komine/types';
 import {
+  applicantSchema as sharedApplicantSchema,
+  contractPlotSchema as sharedContractPlotSchema,
+  customerSchema as sharedCustomerSchema,
+  gravestoneInfoSchema as sharedGravestoneInfoSchema,
+  managementFeeSchema as sharedManagementFeeSchema,
   physicalPlotSchema as sharedPhysicalPlotSchema,
+  saleContractSchema as sharedSaleContractSchema,
+  usageFeeSchema as sharedUsageFeeSchema,
+  workInfoSchema as sharedWorkInfoSchema,
   plotFormSchema as sharedPlotFormSchema,
   MAX_PLOTS_PER_REGISTRATION,
 } from '@komine/types/validations';
 import { resolveHandlerName } from '@/lib/legacy-grave-labels';
+import {
+  allowUntouched,
+  allowUntouchedFields,
+  allowUntouchedList,
+  isSameInput,
+  pickChangedFields,
+} from './untouched-values';
 
 // ===== スキーマと型を @komine/types から再エクスポート =====
 export {
@@ -137,6 +152,12 @@ export function getRequiredContractFields(
   };
 }
 
+const pickPlotTexts = ({ plotNumber, areaName, notes }: PhysicalPlotFormData) => ({
+  plotNumber,
+  areaName,
+  notes,
+});
+
 /**
  * 新規登録・編集で使うフォームのスキーマ。
  * 1つ目の区画は空き区画から選んだ id を持つ（無いと裏側が同じ番号の区画を新しく作ろうとして止まる）。
@@ -144,23 +165,53 @@ export function getRequiredContractFields(
  * original は修正前の内容。渡すと、触っていない古い値を理由に保存を止めない:
  * - もともと空だった承諾書番号・許可日・開始日は空のまま通す
  * - 区画番号は変えたときだけ書式を確かめる（移行データの legacy-XXXX や、範囲一括登録の「凛A-1」があるため）
+ * - ほかの項目も、変えたときだけ確かめる（区画が空、カナがひらがな、郵便番号が空などの契約があるため）
  */
-export function createPlotFormSchema(original?: {
-  physicalPlot?: { plotNumber: string };
-  saleContract: ContractIdentityValues;
-}) {
+export function createPlotFormSchema(
+  original?: { saleContract: ContractIdentityValues } & Partial<
+    Omit<z.infer<typeof sharedPlotFormSchema>, 'saleContract'>
+  >
+) {
   const required = getRequiredContractFields(original?.saleContract);
   const originalPlotNumber = original?.physicalPlot?.plotNumber;
+  const { shape } = sharedPlotFormSchema;
+
+  const physicalPlotFields = sharedPhysicalPlotSchema.extend({
+    id: z.string().optional(),
+    plotNumber: z
+      .string()
+      .min(1, '区画番号は必須です')
+      .max(50, '区画番号は50文字以内で入力してください'),
+  });
 
   return sharedPlotFormSchema
     .extend({
-      physicalPlot: sharedPhysicalPlotSchema.extend({
-        id: z.string().optional(),
-        plotNumber: z
-          .string()
-          .min(1, '区画番号は必須です')
-          .max(50, '区画番号は50文字以内で入力してください'),
-      }),
+      physicalPlot: allowUntouchedFields(physicalPlotFields, original?.physicalPlot),
+      contractPlot: allowUntouchedFields(sharedContractPlotSchema, original?.contractPlot),
+      saleContract: allowUntouchedFields(sharedSaleContractSchema, original?.saleContract),
+      customer: allowUntouchedFields(sharedCustomerSchema, original?.customer),
+      applicant: allowUntouchedFields(sharedApplicantSchema, original?.applicant)
+        .optional()
+        .nullable(),
+      workInfo: allowUntouchedFields(sharedWorkInfoSchema, original?.workInfo)
+        .optional()
+        .nullable(),
+      usageFee: allowUntouchedFields(sharedUsageFeeSchema, original?.usageFee)
+        .optional()
+        .nullable(),
+      managementFee: allowUntouchedFields(sharedManagementFeeSchema, original?.managementFee)
+        .optional()
+        .nullable(),
+      gravestoneInfo: allowUntouchedFields(sharedGravestoneInfoSchema, original?.gravestoneInfo)
+        .optional()
+        .nullable(),
+      familyContacts: allowUntouchedList(shape.familyContacts, original?.familyContacts).optional(),
+      buriedPersons: allowUntouchedList(shape.buriedPersons, original?.buriedPersons).optional(),
+      constructionInfos: allowUntouchedList(shape.constructionInfos, original?.constructionInfos).optional(),
+      collectiveBurial: allowUntouched(
+        shape.collectiveBurial,
+        original?.collectiveBurial
+      ).optional(),
       additionalPlots: z
         .array(additionalPlotFormSchema)
         .max(
@@ -176,6 +227,36 @@ export function createPlotFormSchema(original?: {
           code: 'custom',
           message: '区画番号は半角英大文字・数字・ハイフンで入力してください',
           path: ['physicalPlot', 'plotNumber'],
+        });
+      }
+
+      // 区画の情報は面積と一緒に送る（省くと裏側が3.6にする）ため、面積が0のままでは送れない
+      const originalPlot = original?.physicalPlot;
+      if (
+        originalPlot &&
+        !(data.physicalPlot.areaSqm > 0) &&
+        isSameInput(data.physicalPlot.areaSqm, originalPlot.areaSqm) &&
+        !isSameInput(pickPlotTexts(data.physicalPlot), pickPlotTexts(originalPlot))
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          message: '面積は正の数値で入力してください',
+          path: ['physicalPlot', 'areaSqm'],
+        });
+      }
+
+      // 申込者は、氏名が空だと「登録の解除」として送られるため、氏名が空のままでは直せない
+      if (
+        original?.applicant &&
+        data.applicant &&
+        isBlank(data.applicant.name) &&
+        isSameInput(data.applicant.name, original.applicant.name) &&
+        !isSameInput(data.applicant, original.applicant)
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          message: '申込者の氏名を入力してください',
+          path: ['applicant', 'name'],
         });
       }
 
@@ -550,22 +631,54 @@ export function plotFormDataToCreateRequest(formData: PlotFormData): CreatePlotR
   return request;
 }
 
+/** 裏側が、送った項目だけを更新する部分。ほか（一覧と合祀）は、変えたら全体を送る */
+const PARTIAL_UPDATE_SECTIONS = [
+  'physicalPlot',
+  'contractPlot',
+  'saleContract',
+  'customer',
+  'applicant',
+  'workInfo',
+  'usageFee',
+  'managementFee',
+  'gravestoneInfo',
+] as const satisfies readonly (keyof UpdatePlotRequest)[];
+
 /**
  * PlotUpdateFormData を UpdatePlotRequest に変換
  *
- * originalPlotNumber（修正前の区画番号）と同じ番号は送らない。裏側にも書式チェックがあり、
- * 移行データの legacy-XXXX などを送り返すと、番号に触っていない修正まで止まる。
+ * original（修正前の内容）を渡すと、変えた項目だけを送る。裏側にも書式チェックがあり、
+ * 移行データの古い値を送り返すと、そこに触っていない修正まで止まる。
  */
 export function plotFormDataToUpdateRequest(
   formData: PlotUpdateFormData,
-  originalPlotNumber?: string
+  original?: PlotUpdateFormData
 ): UpdatePlotRequest {
+  const request = buildUpdateRequest(formData);
+  if (!original) return request;
+
+  const originalRequest = buildUpdateRequest(original);
+  for (const key of Object.keys(request) as (keyof UpdatePlotRequest)[]) {
+    if (isSameInput(request[key], originalRequest[key])) delete request[key];
+  }
+  const pickChanged = <K extends (typeof PARTIAL_UPDATE_SECTIONS)[number]>(key: K) => {
+    if (key in request) request[key] = pickChangedFields(request[key], originalRequest[key]);
+  };
+  PARTIAL_UPDATE_SECTIONS.forEach(pickChanged);
+
+  // 面積を省くと、裏側の入力ルールの初期値 3.6 で上書きされる
+  if (request.physicalPlot) request.physicalPlot.areaSqm = formData.physicalPlot?.areaSqm;
+  // 裏側は、契約者が届いたときだけ勤務先を保存する
+  if ('workInfo' in request) request.customer ??= {};
+  return request;
+}
+
+function buildUpdateRequest(formData: PlotUpdateFormData): UpdatePlotRequest {
   const request: UpdatePlotRequest = {};
 
   if (formData.physicalPlot) {
-    const { plotNumber } = formData.physicalPlot;
     request.physicalPlot = {
-      plotNumber: plotNumber && plotNumber !== originalPlotNumber ? plotNumber : undefined,
+      plotNumber: formData.physicalPlot.plotNumber || undefined,
       areaName: formData.physicalPlot.areaName || undefined,
       areaSqm: formData.physicalPlot.areaSqm,
       notes: formData.physicalPlot.notes ?? undefined,
@@ -648,7 +761,11 @@ export function plotFormDataToUpdateRequest(
   }
 
   // オプショナルセクション
-  request.workInfo = formData.workInfo;
+  // 勤務先の備考だけは、裏側が null を受け取れない
+  request.workInfo = formData.workInfo && {
+    ...formData.workInfo,
+    notes: formData.workInfo.notes ?? undefined,
+  };
   request.usageFee = formData.usageFee;
   request.managementFee = formData.managementFee;
   request.gravestoneInfo = formData.gravestoneInfo;

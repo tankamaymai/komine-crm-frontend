@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Gender, PaymentStatus } from '@komine/types';
 import { defaultApplicant, getRequiredContractFields } from '@/lib/validations/plot-form';
-import type { RequiredContractFields } from '@/lib/validations/plot-form';
+import type { PlotFormData, RequiredContractFields } from '@/lib/validations/plot-form';
 import { VacantPlotPicker } from './VacantPlotPicker';
 import { AdditionalPlotsFields } from './AdditionalPlotsFields';
 import { digitsOnly } from '@/lib/format';
@@ -24,11 +24,14 @@ export function BasicInfoTab({
   isEditing = false,
   legacyBaseName,
   requiredContractFields = getRequiredContractFields(),
+  original,
   readOnlyPlotNumber,
 }: PlotTabBaseProps & {
   legacyBaseName?: string | null;
   /** 必須の印を付ける項目。省略時は新規登録と同じくすべて必須 */
   requiredContractFields?: RequiredContractFields;
+  /** 修正前の内容。もともと空だった項目には、必須の印を付けない（空のまま保存できるため） */
+  original?: PlotFormData | null;
   /**
    * 渡すと、区画番号は入力欄にせずこの番号を出す（内部用の番号 legacy-XXXX を見せないため）。
    * null は、いつもの番号がまだ無い区画
@@ -131,7 +134,7 @@ export function BasicInfoTab({
           <div>
             <Label className="text-sm font-medium">
               区画
-              <span className="text-beni"> *</span>
+              {(!original || original.physicalPlot.areaName) && <span className="text-beni"> *</span>}
             </Label>
             {viewMode ? (
               <div className="mt-1 px-3 py-2 bg-kohaku-50 border rounded-md min-h-[38px] text-sm">
@@ -373,7 +376,7 @@ export function BasicInfoTab({
           <ViewModeField
             label="氏名カナ"
             viewMode={viewMode}
-            required
+            required={!original || !!original.customer.nameKana}
             register={register('customer.nameKana')}
             error={errors.customer?.nameKana?.message}
             placeholder="ヤマダ タロウ"
@@ -402,7 +405,7 @@ export function BasicInfoTab({
           <ViewModeField
             label="郵便番号"
             viewMode={viewMode}
-            required
+            required={!original || !!original.customer.postalCode}
             register={register('customer.postalCode', { setValueAs: digitsOnly })}
             error={errors.customer?.postalCode?.message}
             placeholder="1234567（ハイフンなし7桁）"
@@ -412,7 +415,7 @@ export function BasicInfoTab({
             <ViewModeField
               label="住所"
               viewMode={viewMode}
-              required
+              required={!original || !!original.customer.address}
               register={register('customer.address')}
               error={errors.customer?.address?.message}
               placeholder="東京都渋谷区..."
@@ -491,6 +494,7 @@ export function BasicInfoTab({
         setValue={setValue}
         errors={errors}
         viewMode={viewMode}
+        original={original?.applicant}
       />
 
     </div>
@@ -503,7 +507,10 @@ function ApplicantSection({
   setValue,
   errors,
   viewMode,
-}: Pick<PlotTabBaseProps, 'register' | 'watch' | 'setValue' | 'errors' | 'viewMode'>) {
+  original,
+}: Pick<PlotTabBaseProps, 'register' | 'watch' | 'setValue' | 'errors' | 'viewMode'> & {
+  original?: PlotFormData['applicant'];
+}) {
   const applicant = watch('applicant');
   const hasApplicant = applicant !== null && applicant !== undefined;
 
@@ -550,7 +557,7 @@ function ApplicantSection({
           <ViewModeField
             label="氏名カナ"
             viewMode={viewMode}
-            required
+            required={!original || !!original.nameKana}
             register={register('applicant.nameKana')}
             error={errors.applicant?.nameKana?.message}
             placeholder="ヤマダ ハナコ"

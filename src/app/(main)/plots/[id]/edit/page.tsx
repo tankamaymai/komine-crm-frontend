@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { updatePlot } from '@/lib/api/plots';
-import { PlotFormData, plotFormDataToUpdateRequest } from '@/lib/validations/plot-form';
+import { PlotFormData, plotDetailToFormData, plotFormDataToUpdateRequest } from '@/lib/validations/plot-form';
 import type { UpdatePlotRequest } from '@komine/types';
 import { showError, showApiSuccess, showApiError } from '@/lib/toast';
 import PlotForm from '@/components/plot-form';
@@ -25,7 +25,10 @@ export default function EditPlotPage() {
   const handleSave = async (data: PlotFormData, changeReason?: string) => {
     setIsLoading(true);
     try {
-      const request = plotFormDataToUpdateRequest(data, plotDetail?.physicalPlot.plotNumber);
+      const request = plotFormDataToUpdateRequest(
+        data,
+        plotDetail ? plotDetailToFormData(plotDetail) : undefined
+      );
       // 変更理由（#261）。指定があれば本更新で記録される履歴の変更事由に反映される
       if (changeReason) {
         request.changeReason = changeReason;

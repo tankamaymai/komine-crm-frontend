@@ -151,7 +151,7 @@ export default function PlotForm({ plotDetail, onSave, isLoading }: PlotFormProp
   const tabConfig = {
     'basic-info': {
       label: '基本情報①',
-      sections: ['physicalPlot', 'contractPlot', 'saleContract', 'customer', 'usageFee', 'managementFee', 'gravestoneInfo', 'additionalPlots'],
+      sections: ['physicalPlot', 'contractPlot', 'saleContract', 'customer', 'applicant', 'usageFee', 'managementFee', 'gravestoneInfo', 'additionalPlots'],
     },
     'fee-info': {
       label: '基本情報②',
@@ -214,6 +214,20 @@ export default function PlotForm({ plotDetail, onSave, isLoading }: PlotFormProp
     'customer.accountHolder': '口座名義',
     'customer.role': '役割',
     'customer.notes': '備考',
+    // 申込者
+    'applicant.name': '申込者 氏名',
+    'applicant.nameKana': '申込者 氏名カナ',
+    'applicant.birthDate': '申込者 生年月日',
+    'applicant.gender': '申込者 性別',
+    'applicant.postalCode': '申込者 郵便番号',
+    'applicant.address': '申込者 住所',
+    'applicant.addressLine2': '申込者 住所2',
+    'applicant.registeredPostalCode': '申込者 本籍郵便番号',
+    'applicant.registeredAddress': '申込者 本籍地',
+    'applicant.phoneNumber': '申込者 電話番号',
+    'applicant.faxNumber': '申込者 FAX',
+    'applicant.email': '申込者 メール',
+    'applicant.notes': '申込者 備考',
     // 勤務先
     'workInfo.companyName': '勤務先名称',
     'workInfo.companyNameKana': '勤務先名称カナ',
@@ -427,6 +441,7 @@ export default function PlotForm({ plotDetail, onSave, isLoading }: PlotFormProp
               {...tabBaseProps}
               legacyBaseName={resolveBaseName(plotDetail?.graveType)}
               requiredContractFields={getRequiredContractFields(originalSaleContract)}
+              original={initialFormData}
               readOnlyPlotNumber={readOnlyPlotNumber}
             />
             <FeeInfoTab {...tabBaseProps} />
