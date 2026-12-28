@@ -37,6 +37,8 @@ import {
   DocumentTextStyleToolbar,
 } from './document-template-preview';
 import { PermitLivePreview } from './permit-live-preview';
+import { EnvelopeAdjustPanel } from './envelope-adjust-panel';
+import { layoutEnvelopePages } from '@/lib/envelope-layout';
 import { FreeformDocumentEditor } from './freeform-document-editor';
 import {
   parseFreeformBlocks,
@@ -641,6 +643,13 @@ export function DocumentForm({
   const showPermitCertificateForm = isPermitTemplate;
   const showEnvelopeRecipientForm =
     isEnvelopeLetterTemplate || isEnvelopeBaseTemplate;
+  // 封筒は、文字数と調整の値に合わせて位置と大きさを決める（PDFも同じ計算）
+  const envelopeLayout = showEnvelopeRecipientForm
+    ? layoutEnvelopePages(
+        isEnvelopeLetterTemplate ? ENVELOPE_LETTER_PAGES : ENVELOPE_BASE_PAGES,
+        templateData
+      )
+    : null;
   const showPermitStyleLivePreview =
     isPermitTemplate || isEnvelopeLetterTemplate || isEnvelopeBaseTemplate;
   const showPdfTemplatePreview =
@@ -813,13 +822,8 @@ export function DocumentForm({
                 )}
                 {showPermitStyleLivePreview && (
                   <PermitLivePreview
-                    pages={
-                      isPermitTemplate
-                        ? PERMIT_CERTIFICATE_PAGES
-                        : isEnvelopeLetterTemplate
-                          ? ENVELOPE_LETTER_PAGES
-                          : ENVELOPE_BASE_PAGES
-                    }
+                    pages={envelopeLayout?.pages ?? PERMIT_CERTIFICATE_PAGES}
+                    overflowIds={envelopeLayout?.overflowIds}
                     templateData={templateData}
                     onTemplateDataChange={handleTemplateDataChange}
                   />
@@ -1424,14 +1428,35 @@ export function DocumentForm({
               <div className="space-y-2 md:col-span-2">
                 <p className="text-xs text-hai">
                   住所は右、名前は中央です。文字は上から下へ並びます。
+                  会社あてで2行にするときは、1行目に会社名、2行目にお名前と「様」を入れます。
+                  1行でよいときは、2行目を空のままにします。
                 </p>
                 <div className="flex items-start justify-end gap-3 overflow-x-auto">
                   <div className="space-y-1">
-                    <Label>宛名</Label>
+                    <Label className="break-keep">宛名（2行目）</Label>
+                    <textarea
+                      value={templateData.recipientName2 || ''}
+                      onChange={(e) =>
+                        handleTemplateDataChange(
+                          'recipientName2',
+                          e.target.value.replace(/[\r\n]/g, '')
+                        )
+                      }
+                      placeholder="担当者名 様"
+                      aria-label="宛名2行目の入力"
+                      className="h-64 w-16 resize-none rounded-md border border-gin px-1 py-2 text-center font-mincho text-sumi outline-none focus:ring-2 focus:ring-matsu"
+                      style={{ writingMode: 'vertical-rl', textOrientation: 'upright' }}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="break-keep">宛名（1行目）</Label>
                     <textarea
                       value={templateData.recipientName || ''}
                       onChange={(e) =>
-                        handleTemplateDataChange('recipientName', e.target.value)
+                        handleTemplateDataChange(
+                          'recipientName',
+                          e.target.value.replace(/[\r\n]/g, '')
+                        )
                       }
                       placeholder="コミネ太郎 様"
                       aria-label="宛名の入力"
@@ -1440,7 +1465,7 @@ export function DocumentForm({
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label>住所（2列目）</Label>
+                    <Label className="break-keep">住所（2列目）</Label>
                     <textarea
                       value={templateData.recipientAddress2 || ''}
                       onChange={(e) =>
@@ -1453,7 +1478,7 @@ export function DocumentForm({
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label>住所（右の列）</Label>
+                    <Label className="break-keep">住所（右の列）</Label>
                     <textarea
                       value={templateData.recipientAddress || ''}
                       onChange={(e) =>
@@ -1467,6 +1492,16 @@ export function DocumentForm({
                   </div>
                 </div>
               </div>
+              {envelopeLayout && (
+                <div className="md:col-span-2">
+                  <EnvelopeAdjustPanel
+                    templateData={templateData}
+                    onTemplateDataChange={handleTemplateDataChange}
+                    layout={envelopeLayout}
+                    hasLogo={isEnvelopeBaseTemplate}
+                  />
+                </div>
+              )}
             </div>
           </section>
         )}
