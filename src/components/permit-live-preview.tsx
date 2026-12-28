@@ -60,6 +60,8 @@ interface PermitLivePreviewProps {
   pages?: readonly PermitPage[];
   templateData: Record<string, string>;
   onTemplateDataChange: (key: string, value: string) => void;
+  /** 縦書きで、縮めても入りきらない欄（封筒） */
+  overflowIds?: readonly string[];
 }
 
 function PermitFieldOverlay({
@@ -83,15 +85,24 @@ function PermitFieldOverlay({
 }) {
   const scale = scalePxPerPt;
   let widthPx = (field.widthPt ?? 100) * scale;
-  const heightPx = (field.heightPt ?? field.fontSize * 1.5) * scale;
+  let heightPx = (field.heightPt ?? field.fontSize * 1.5) * scale;
   const fontPx = field.fontSize * scale;
 
   let leftPx: number;
   let topPx: number;
 
+  // 刷るときは1文字ごとに lineHeight ずつ下へ送る。画面の字の間も同じにそろえる
+  const verticalStepPx = (field.lineHeight ?? field.fontSize * 1.3) * scale;
+
   if (field.direction === 'vertical') {
+    // 高さが足りないと文字が隣の列へ折り返すので、文字の長さまで伸ばす
+    heightPx = Math.max(
+      heightPx,
+      Array.from(value).length * verticalStepPx + INPUT_EDGE_PX
+    );
     leftPx = (field.x - (field.widthPt ?? 24) / 2) * scale;
-    topPx = (page.heightPt - field.y) * scale;
+    // 枠線（1px）のぶん上げて、1文字目の上端を刷る位置にそろえる
+    topPx = (page.heightPt - field.y) * scale - 1;
   } else if (field.direction === 'rotated') {
     leftPx = field.x * scale;
     topPx = (page.heightPt - field.y) * scale;
@@ -134,16 +145,21 @@ function PermitFieldOverlay({
       <div style={commonStyle}>
         <textarea
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          // 1つの欄は1列。改行は入れない（2行にするときは、2行目の欄を使う）
+          onChange={(e) => onChange(e.target.value.replace(/[\r\n]/g, ''))}
           placeholder={field.placeholder}
           rows={1}
           title={field.label}
+          data-field-id={field.id}
+          data-overflow={overflow ? 'true' : 'false'}
           className={cn(inputClassName, 'h-full w-full resize-none overflow-hidden')}
           style={{
             fontSize: `${fontPx}px`,
             writingMode: 'vertical-rl',
             textOrientation: 'upright',
-            lineHeight: `${(field.lineHeight ?? field.fontSize * 1.3) * scale}px`,
+            letterSpacing: `${verticalStepPx - fontPx}px`,
+            // 縦書きの列は枠の右端から並ぶ。列の幅を枠の内側と同じにして、文字を真ん中に置く
+            lineHeight: `${widthPx - INPUT_EDGE_PX * 2}px`,
           }}
           aria-label={field.label}
         />
@@ -196,10 +212,12 @@ function PermitPagePreview({
   page,
   templateData,
   onTemplateDataChange,
+  overflowIds,
 }: {
   page: PermitPage;
   templateData: Record<string, string>;
   onTemplateDataChange: (key: string, value: string) => void;
+  overflowIds?: readonly string[];
 }) {
   const MAX_WIDTH_PX = 720;
   const scalePxPerPt = Math.min(MAX_WIDTH_PX / page.widthPt, 1.667);
@@ -278,7 +296,7 @@ function PermitPagePreview({
             scalePxPerPt={scalePxPerPt}
             room={room}
             textWidthPt={textWidthPt}
-            overflow={overflow}
+            overflow={overflow || (overflowIds?.includes(field.id) ?? false)}
           />
         ))}
         {page.fields.length === 0 && (
@@ -298,6 +316,7 @@ export function PermitLivePreview({
   pages: pagesProp,
   templateData,
   onTemplateDataChange,
+  overflowIds,
 }: PermitLivePreviewProps) {
   const pages = pagesProp ?? PERMIT_CERTIFICATE_PAGES;
   const enabledPages = useMemo(() => pages.filter((p) => p.enabled), [pages]);
@@ -345,6 +364,7 @@ export function PermitLivePreview({
             page={activePage}
             templateData={templateData}
             onTemplateDataChange={onTemplateDataChange}
+            overflowIds={overflowIds}
           />
         )}
       </div>
