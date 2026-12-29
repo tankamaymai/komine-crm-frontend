@@ -152,4 +152,15 @@ describe('DocumentDetailView ダウンロードボタン', () => {
     fireEvent.click(printBtn);
     expect(onPrintText).toHaveBeenCalledWith('doc-x');
   });
+
+  it.each([
+    ['envelope_letter', 'envelope-letter'],
+    ['envelope_base', 'envelope-base'],
+  ] as const)('保存済みの%sは、封筒に文字だけ印刷できる', (type, templateType) => {
+    const { onPrintText } = renderWithDoc(
+      makeDoc({ type, templateType, templateData: { recipientName: '見本 太郎 様' } })
+    );
+    fireEvent.click(screen.getByText('封筒に文字だけ印刷'));
+    expect(onPrintText).toHaveBeenCalledWith('doc-x');
+  });
 });

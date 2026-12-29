@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import type { PlotDetailResponse } from '@komine/types';
 
 import { DocumentForm } from '@/components/document-form';
+import tailwindConfig from '../../../tailwind.config';
 
 /** 封筒の宛名・住所を、画面で動かしたり大きさを変えたりできること */
 
@@ -23,6 +24,18 @@ jest.mock('@/hooks/useDocuments', () => {
     }),
   };
 });
+
+const printPdfMock = jest.fn();
+const successMock = jest.fn();
+
+jest.mock('@/lib/api/documents', () => ({
+  ...jest.requireActual('@/lib/api/documents'),
+  printPdfFromBase64: (...args: unknown[]) => printPdfMock(...args),
+}));
+
+jest.mock('sonner', () => ({
+  toast: { success: (...args: unknown[]) => successMock(...args), error: jest.fn() },
+}));
 
 jest.mock('@/lib/permit-text-measure', () => ({
   measureTextPt: () => 0,
@@ -190,6 +203,20 @@ describe('封筒の位置と大きさの調整', () => {
     expect(generateMock.mock.calls[0]![0].templateData).toMatchObject(expected);
   });
 
+  it('宛名と住所を打ち込む縦書きの欄は、記号を縦向きにする書体を使う', () => {
+    renderForm('envelope-base');
+    for (const label of [
+      '宛名の入力',
+      '宛名2行目の入力',
+      '宛先住所の入力',
+      '宛先住所2列目の入力',
+    ]) {
+      expect(screen.getByLabelText(label)).toHaveClass('font-mincho-vertical');
+    }
+    const families = tailwindConfig.theme?.extend?.fontFamily as Record<string, string[]>;
+    expect(families['mincho-vertical']?.[0]).toBe('KomineVerticalMarks');
+  });
+
   it('宛名の欄で改行しても、改行の記号は入らない', () => {
     renderForm('envelope-base');
     setName('見本\n太郎');
@@ -203,5 +230,27 @@ describe('封筒の位置と大きさの調整', () => {
       <DocumentForm templateId="permit" onBack={jest.fn()} onSaved={jest.fn()} />
     );
     expect(screen.queryByRole('button', { name: '宛名を下へ' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['envelope-letter', false],
+    ['envelope-base', true],
+  ] as const)('%s: 封筒に文字だけ印刷できる', async (templateId, asksKaku2) => {
+    const printWindow = { document: { title: '', body: { innerHTML: '' } }, close: jest.fn() };
+    const open = jest.spyOn(window, 'open').mockReturnValue(printWindow as unknown as Window);
+    generateMock.mockResolvedValue({ pdf: 'UERG', fileSize: 3 });
+    renderForm(templateId);
+    setName('見本 太郎 様');
+
+    fireEvent.click(screen.getByRole('button', { name: '封筒に文字だけ印刷' }));
+
+    await waitFor(() => expect(printPdfMock).toHaveBeenCalledWith('UERG', printWindow));
+    expect(generateMock.mock.calls[0]![0]).toMatchObject({
+      templateType: templateId,
+      textOnly: true,
+    });
+    const message = successMock.mock.calls.at(-1)![0] as string;
+    expect(message.includes('角形2号')).toBe(asksKaku2);
+    open.mockRestore();
   });
 });

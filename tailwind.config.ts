@@ -14,6 +14,14 @@ const config: Config = {
       fontFamily: {
         sans: ['-apple-system', 'BlinkMacSystemFont', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'sans-serif'],
         mincho: ['Hiragino Mincho ProN', 'Yu Mincho', 'YuMincho', 'serif'],
+        // 縦書きの入力欄用。「-」やかっこを縦向きの字で見せる（globals.css）
+        'mincho-vertical': [
+          'KomineVerticalMarks',
+          'Hiragino Mincho ProN',
+          'Yu Mincho',
+          'YuMincho',
+          'serif',
+        ],
       },
       // 高齢者向けフォントサイズ拡張
       fontSize: {

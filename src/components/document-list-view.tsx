@@ -35,6 +35,7 @@ import {
   ArrowLeft,
   Printer,
 } from 'lucide-react';
+import { textOnlyPrintLabel } from '@/lib/text-only-print';
 
 interface DocumentListViewProps {
   /** 契約区画IDでフィルター（顧客IDより優先） */
@@ -280,28 +281,19 @@ export function DocumentListView({
                       )}
                       {/* 一覧応答は template_data を含まないため templateType のみで判定。
                           template_data 未保存の場合の最終ガードは詳細画面で行う（#251）。 */}
-                      {onPrintText &&
-                        (doc.templateType === 'permit' ||
-                          doc.type === 'permit' ||
-                          doc.templateType === 'envelope-letter' ||
-                          doc.type === 'envelope_letter') && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            title={
-                              doc.templateType === 'envelope-letter' ||
-                              doc.type === 'envelope_letter'
-                                ? '封筒に文字だけ印刷'
-                                : '台紙に文字だけ印刷'
-                            }
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onPrintText(doc.id);
-                            }}
-                          >
-                            <Printer className="h-4 w-4" />
-                          </Button>
-                        )}
+                      {onPrintText && textOnlyPrintLabel(doc) && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          title={textOnlyPrintLabel(doc) ?? undefined}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onPrintText(doc.id);
+                          }}
+                        >
+                          <Printer className="h-4 w-4" />
+                        </Button>
+                      )}
                       {canRegenerateDocument(doc.templateType) && (
                         <Button
                           variant="ghost"

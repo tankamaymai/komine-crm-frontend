@@ -26,6 +26,7 @@ import {
   MapPin,
   File,
 } from 'lucide-react';
+import { textOnlyPrintLabel } from '@/lib/text-only-print';
 
 interface DocumentDetailViewProps {
   documentId: string;
@@ -128,10 +129,7 @@ export function DocumentDetailView({
             編集
           </Button>
           {onPrintText &&
-            (data.templateType === 'permit' ||
-              data.type === 'permit' ||
-              data.templateType === 'envelope-letter' ||
-              data.type === 'envelope_letter') &&
+            textOnlyPrintLabel(data) &&
             canRegenerateDocument(
               data.templateType,
               !!data.templateData && Object.keys(data.templateData).length > 0
@@ -143,9 +141,7 @@ export function DocumentDetailView({
                 onClick={() => onPrintText(documentId)}
               >
                 <Printer className="mr-2 h-4 w-4" />
-                {data.templateType === 'envelope-letter' || data.type === 'envelope_letter'
-                  ? '封筒に文字だけ印刷'
-                  : '台紙に文字だけ印刷'}
+                {textOnlyPrintLabel(data)}
               </Button>
             )}
           {data.fileName && (

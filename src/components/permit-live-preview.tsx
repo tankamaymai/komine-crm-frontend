@@ -155,6 +155,8 @@ function PermitFieldOverlay({
           className={cn(inputClassName, 'h-full w-full resize-none overflow-hidden')}
           style={{
             fontSize: `${fontPx}px`,
+            // 「-」やかっこは、刷り上がりと同じ縦向きの字で見せる（globals.css）
+            fontFamily: `KomineVerticalMarks, ${permitPrintFont.style.fontFamily}`,
             writingMode: 'vertical-rl',
             textOrientation: 'upright',
             letterSpacing: `${verticalStepPx - fontPx}px`,
