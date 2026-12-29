@@ -1186,7 +1186,7 @@ export function printPdfFromBase64(base64: string, targetWindow: Window): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-/** 保存済みの許可証を、台紙の上に文字だけ載せる印刷画面で開く */
+/** 保存済みの許可証・封筒を、文字だけ載せる印刷画面で開く */
 export async function printSavedPermitText(
   id: string
 ): Promise<{ ok: true } | { ok: false; message: string }> {
@@ -1197,7 +1197,7 @@ export async function printSavedPermitText(
       message: '印刷用の新しい窓を開けませんでした。ポップアップを止めていないか確認してください。',
     };
   }
-  printWindow.document.title = '台紙に文字だけ印刷';
+  printWindow.document.title = '文字だけ印刷';
   printWindow.document.body.innerHTML =
     '<p style="font-family:sans-serif">文字を準備しています…</p>';
 

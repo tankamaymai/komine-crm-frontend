@@ -231,6 +231,15 @@ describe('宛名を2行にする', () => {
   });
 });
 
+describe('封筒大は実物の封筒（角形2号）の幅からはみ出さない', () => {
+  it.each(['envelopeNameRightMm', 'envelopeAddressRightMm'])('%s を目一杯にしても中に残る', (key) => {
+    const data = { recipientName: '見本', recipientAddress: '見本市', [key]: '80' };
+    layoutEnvelopePages(ENVELOPE_BASE_PAGES, data)
+      .pages[0]!.fields.filter((f) => f.direction === 'vertical')
+      .forEach((f) => expect(f.x + f.fontSize / 2).toBeLessThan(240 * MM));
+  });
+});
+
 describe('調整の値の受け取り', () => {
   it('数字として読めるものだけを、決めた範囲に収めて残す', () => {
     expect(

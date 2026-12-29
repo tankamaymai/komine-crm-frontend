@@ -2,6 +2,27 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * 縦書きプレビューの記号（- やかっこ）を、刷り上がりと同じ縦向きにする書体。
+ * 作り方は scripts/build-vertical-marks-font.py。使うのは縦書きの欄だけ。
+ */
+@font-face {
+  font-family: 'KomineVerticalMarks';
+  src: url('/fonts/vertical-marks-400.ttf') format('truetype');
+  font-weight: 400;
+  font-display: block;
+  unicode-range: U+0028-0029, U+003D, U+002D, U+005B, U+005D, U+007B, U+007D-007E, U+2010-2014,
+    U+2212, U+2500-2501, U+FE58, U+FE63, U+FF0D, U+FF1D, U+FF70;
+}
+@font-face {
+  font-family: 'KomineVerticalMarks';
+  src: url('/fonts/vertical-marks-700.ttf') format('truetype');
+  font-weight: 700;
+  font-display: block;
+  unicode-range: U+0028-0029, U+003D, U+002D, U+005B, U+005D, U+007B, U+007D-007E, U+2010-2014,
+    U+2212, U+2500-2501, U+FE58, U+FE63, U+FF0D, U+FF1D, U+FF70;
+}
+
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", sans-serif;
 }

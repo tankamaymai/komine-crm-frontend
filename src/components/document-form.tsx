@@ -589,7 +589,9 @@ export function DocumentForm({
     }
   };
 
-  const handlePrintTextOnly = async (kind: 'permit' | 'envelope-letter') => {
+  const handlePrintTextOnly = async (
+    kind: 'permit' | 'envelope-letter' | 'envelope-base'
+  ) => {
     const printWindow = window.open('', '_blank');
     if (!printWindow) {
       toast.error('印刷用の新しい窓を開けませんでした。ポップアップを止めていないか確認してください。');
@@ -618,8 +620,10 @@ export function DocumentForm({
       }
 
       printPdfFromBase64(result.pdf, printWindow);
+      const paperSize =
+        kind === 'envelope-base' ? '用紙の大きさは「角形2号」、' : '';
       toast.success(
-        `印刷の画面を開きました。拡大縮小は「そのまま」にして、${paperName}をセットしてください。`
+        `印刷の画面を開きました。${paperSize}拡大縮小は「そのまま」にして、${paperName}をセットしてください。`
       );
     } finally {
       setIsGeneratingPdf(false);
@@ -732,12 +736,16 @@ export function DocumentForm({
               台紙に文字だけ印刷
             </Button>
           )}
-          {isEnvelopeLetterTemplate && (
+          {showEnvelopeRecipientForm && (
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => handlePrintTextOnly('envelope-letter')}
+              onClick={() =>
+                handlePrintTextOnly(
+                  isEnvelopeBaseTemplate ? 'envelope-base' : 'envelope-letter'
+                )
+              }
               disabled={isGeneratingPdf}
               className="border-matsu/40 text-matsu-dark hover:bg-matsu/5"
             >
@@ -1444,7 +1452,7 @@ export function DocumentForm({
                       }
                       placeholder="担当者名 様"
                       aria-label="宛名2行目の入力"
-                      className="h-64 w-16 resize-none rounded-md border border-gin px-1 py-2 text-center font-mincho text-sumi outline-none focus:ring-2 focus:ring-matsu"
+                      className="h-64 w-16 resize-none rounded-md border border-gin px-1 py-2 text-center font-mincho-vertical text-sumi outline-none focus:ring-2 focus:ring-matsu"
                       style={{ writingMode: 'vertical-rl', textOrientation: 'upright' }}
                     />
                   </div>
@@ -1460,7 +1468,7 @@ export function DocumentForm({
                       }
                       placeholder="コミネ太郎 様"
                       aria-label="宛名の入力"
-                      className="h-64 w-16 resize-none rounded-md border border-gin px-1 py-2 text-center font-mincho text-sumi outline-none focus:ring-2 focus:ring-matsu"
+                      className="h-64 w-16 resize-none rounded-md border border-gin px-1 py-2 text-center font-mincho-vertical text-sumi outline-none focus:ring-2 focus:ring-matsu"
                       style={{ writingMode: 'vertical-rl', textOrientation: 'upright' }}
                     />
                   </div>
@@ -1473,7 +1481,7 @@ export function DocumentForm({
                       }
                       placeholder="見本1丁目2番3号"
                       aria-label="宛先住所2列目の入力"
-                      className="h-64 w-14 resize-none rounded-md border border-gin px-1 py-2 font-mincho text-sumi outline-none focus:ring-2 focus:ring-matsu"
+                      className="h-64 w-14 resize-none rounded-md border border-gin px-1 py-2 font-mincho-vertical text-sumi outline-none focus:ring-2 focus:ring-matsu"
                       style={{ writingMode: 'vertical-rl', textOrientation: 'upright' }}
                     />
                   </div>
@@ -1486,7 +1494,7 @@ export function DocumentForm({
                       }
                       placeholder="見本県見本市見本区"
                       aria-label="宛先住所の入力"
-                      className="h-64 w-14 resize-none rounded-md border border-gin px-1 py-2 font-mincho text-sumi outline-none focus:ring-2 focus:ring-matsu"
+                      className="h-64 w-14 resize-none rounded-md border border-gin px-1 py-2 font-mincho-vertical text-sumi outline-none focus:ring-2 focus:ring-matsu"
                       style={{ writingMode: 'vertical-rl', textOrientation: 'upright' }}
                     />
                   </div>
