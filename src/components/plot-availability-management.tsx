@@ -8,6 +8,7 @@ import { ClipboardList, Check, X, BarChart3, Hash, Layers, PieChart, Grid3X3, Ch
 import { useAuth } from '@/contexts/auth-context';
 import { CreateVacantPlotDialog } from '@/components/create-vacant-plot-dialog';
 import { BulkCreateVacantPlotsDialog } from '@/components/bulk-create-vacant-plots-dialog';
+import { CemeteryMapView } from '@/components/cemetery-map/CemeteryMapView';
 import { PlotMapSection } from '@/components/plot-map/PlotMapSection';
 import { VacantNumberBoard } from '@/components/plot-availability/vacant-number-board';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -48,12 +49,20 @@ import {
 } from '@/hooks/usePlotInventory';
 
 type ViewMode = 'all' | 'available' | 'soldout' | 'usage-rate' | 'remaining';
-// 区画別 / 面積別 / 月次報告 / 空き一覧 / 販売数
-type DisplayMode = 'section' | 'area' | 'monthly' | 'vacant' | 'sales';
+type DisplayMode = 'map' | 'section' | 'area' | 'monthly' | 'vacant' | 'sales';
 type SelectedPeriod = PlotPeriod | 'all';
 type SortKey = 'period' | 'section' | 'totalCount' | 'usedCount' | 'remainingCount' | 'usageRate';
 type AreaSortKey = 'period' | 'areaSqm' | 'totalCount' | 'usedCount' | 'remainingCount' | 'remainingAreaSqm' | 'plotType';
 type SortOrder = 'asc' | 'desc';
+
+const DISPLAY_MODES: Array<{ key: DisplayMode; label: string; title?: string }> = [
+  { key: 'map', label: '霊園地図', title: '現地と同じ形の地図で、契約中・空きなどを表示します' },
+  { key: 'section', label: '区画別' },
+  { key: 'area', label: '面積別' },
+  { key: 'monthly', label: '月次報告', title: '税理士提出用の月次報告Excelと同じ配置で表示します' },
+  { key: 'vacant', label: '空き一覧', title: '空いている区画の番号と広さを、期ごとに表示します' },
+  { key: 'sales', label: '販売数', title: '月ごと・種類ごとに、売れた区画の数と広さを表示します' },
+];
 
 const PLOT_TYPE_OPTIONS = ['自由', '吉相', '樹林', '天空', 'るり庵', '納骨堂', '桜', '墳墓', '特別区'];
 
@@ -71,7 +80,7 @@ export default function PlotAvailabilityManagement() {
   const searchParams = useSearchParams();
   const activeMapId = parseMapId(searchParams.get('map'));
   const [viewMode, setViewMode] = useState<ViewMode>('all');
-  const [displayMode, setDisplayMode] = useState<DisplayMode>('section');
+  const [displayMode, setDisplayMode] = useState<DisplayMode>(activeMapId ? 'section' : 'map');
   const [selectedPeriod, setSelectedPeriod] = useState<SelectedPeriod>('all');
   const [sortKey, setSortKey] = useState<SortKey>('period');
   const [areaSortKey, setAreaSortKey] = useState<AreaSortKey>('period');
@@ -92,6 +101,8 @@ export default function PlotAvailabilityManagement() {
   const monthlyHook = usePlotInventoryMonthlyReport({ autoFetch: displayMode === 'monthly' });
   const vacantHook = useVacantLedger({ autoFetch: displayMode === 'section' || displayMode === 'vacant' });
   const salesHook = useSalesLedger({ autoFetch: displayMode === 'sales' });
+  const isCemeteryMap = displayMode === 'map';
+  const [cemeteryMapRefreshKey, setCemeteryMapRefreshKey] = useState(0);
   const isExcelSheet = displayMode === 'monthly' || displayMode === 'vacant' || displayMode === 'sales';
 
   // 空き区画の先行登録（システム確認 項目⑦）。閲覧のみ（viewer）には出さない
@@ -105,6 +116,7 @@ export default function PlotAvailabilityManagement() {
     refreshPeriods();
     sectionsHook.refresh();
     areasHook.refresh();
+    setCemeteryMapRefreshKey((key) => key + 1);
     if (displayMode === 'monthly') monthlyHook.refresh();
     if (displayMode === 'section' || displayMode === 'vacant') vacantHook.refresh();
     if (displayMode === 'sales') salesHook.refresh();
@@ -329,77 +341,35 @@ export default function PlotAvailabilityManagement() {
         }
       />
 
-      <div className="flex-1 overflow-auto bg-gradient-warm">
+      <div className={cn('flex-1 overflow-auto bg-gradient-warm', isCemeteryMap && 'flex flex-col')}>
 
         {/* ツールバー */}
         <div className="bg-white border-b border-gin p-3 md:p-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-4">
           {/* 表示形式切替（区画別/面積別） */}
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold text-hai whitespace-nowrap">表示形式</span>
-            <div className="flex gap-1 p-1 bg-kinari rounded-elegant border border-gin">
-              <button
-                onClick={() => setDisplayMode('section')}
-                className={cn(
-                  'px-3 py-1.5 rounded-md text-sm font-medium transition-all duration-200',
-                  displayMode === 'section'
-                    ? 'bg-ai text-white shadow-elegant'
-                    : 'text-hai hover:text-sumi hover:bg-white'
-                )}
-              >
-                区画別
-              </button>
-              <button
-                onClick={() => setDisplayMode('area')}
-                className={cn(
-                  'px-3 py-1.5 rounded-md text-sm font-medium transition-all duration-200',
-                  displayMode === 'area'
-                    ? 'bg-ai text-white shadow-elegant'
-                    : 'text-hai hover:text-sumi hover:bg-white'
-                )}
-              >
-                面積別
-              </button>
-              <button
-                onClick={() => setDisplayMode('monthly')}
-                title="税理士提出用の月次報告Excelと同じ配置で表示します"
-                className={cn(
-                  'px-3 py-1.5 rounded-md text-sm font-medium transition-all duration-200',
-                  displayMode === 'monthly'
-                    ? 'bg-ai text-white shadow-elegant'
-                    : 'text-hai hover:text-sumi hover:bg-white'
-                )}
-              >
-                月次報告
-              </button>
-              <button
-                onClick={() => setDisplayMode('vacant')}
-                title="空いている区画の番号と広さを、期ごとに表示します"
-                className={cn(
-                  'px-3 py-1.5 rounded-md text-sm font-medium transition-all duration-200',
-                  displayMode === 'vacant'
-                    ? 'bg-ai text-white shadow-elegant'
-                    : 'text-hai hover:text-sumi hover:bg-white'
-                )}
-              >
-                空き一覧
-              </button>
-              <button
-                onClick={() => setDisplayMode('sales')}
-                title="月ごと・種類ごとに、売れた区画の数と広さを表示します"
-                className={cn(
-                  'px-3 py-1.5 rounded-md text-sm font-medium transition-all duration-200',
-                  displayMode === 'sales'
-                    ? 'bg-ai text-white shadow-elegant'
-                    : 'text-hai hover:text-sumi hover:bg-white'
-                )}
-              >
-                販売数
-              </button>
+            <div className="flex flex-wrap gap-1 p-1 bg-kinari rounded-elegant border border-gin">
+              {DISPLAY_MODES.map(({ key, label, title }) => (
+                <button
+                  key={key}
+                  onClick={() => setDisplayMode(key)}
+                  title={title}
+                  aria-pressed={displayMode === key}
+                  className={cn(
+                    'px-3 py-1.5 rounded-md text-sm font-medium transition-all duration-200',
+                    displayMode === key
+                      ? 'bg-ai text-white shadow-elegant'
+                      : 'text-hai hover:text-sumi hover:bg-white'
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
 
-          {/* フィルター。Excelの表はそのまま出すので絞り込みは効かない */}
-          {!isExcelSheet && (
+          {/* フィルター。Excelの表と霊園地図はそのまま出すので絞り込みは効かない */}
+          {!isExcelSheet && !isCemeteryMap && (
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-xs font-semibold text-hai whitespace-nowrap">絞り込み</span>
             <Select value={viewMode} onValueChange={(v) => setViewMode(v as ViewMode)}>
@@ -421,7 +391,7 @@ export default function PlotAvailabilityManagement() {
           )}
 
           {/* 期フィルタバッジ（選択中のみ表示、期別カードで期選択） */}
-          {selectedPeriod !== 'all' && (
+          {selectedPeriod !== 'all' && !isCemeteryMap && (
             <div className="flex items-center gap-2">
               <span className="text-xs font-semibold text-hai whitespace-nowrap">期</span>
               <button
@@ -464,7 +434,14 @@ export default function PlotAvailabilityManagement() {
           </div>
         )}
 
-        {displayMode === 'monthly' ? (
+        {isCemeteryMap ? (
+          <CemeteryMapView
+            initialFrameId={searchParams.get('frame')}
+            refreshKey={cemeteryMapRefreshKey}
+            canRegister={canRegisterVacant}
+            onShowSections={() => setDisplayMode('section')}
+          />
+        ) : displayMode === 'monthly' ? (
           <MonthlyReportView
             report={monthlyHook.report}
             isLoading={monthlyHook.isLoading}
