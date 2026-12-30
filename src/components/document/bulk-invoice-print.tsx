@@ -1,7 +1,16 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Printer, Download, Loader2, AlertCircle, FileWarning, Wallet, Users } from 'lucide-react';
+import {
+  Printer,
+  Download,
+  Loader2,
+  AlertCircle,
+  FileWarning,
+  Wallet,
+  Users,
+  ClipboardCheck,
+} from 'lucide-react';
 import PageHeader from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,6 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { StatCard } from '@/components/ui/stat-card';
 import { LegacyAwareValue } from '@/components/legacy-aware-value';
@@ -20,22 +30,23 @@ import { useAsyncData } from '@/hooks/useAsyncData';
 import {
   getBulkInvoiceTargets,
   generateBulkInvoice,
+  recordBulkInvoice,
   downloadPdfFromBase64,
+  type RecordBulkInvoiceResult,
 } from '@/lib/api/documents';
 import type { BulkInvoiceTarget } from '@komine/types';
 
-/** 支払い周期の選択肢。年払い（1年）は毎年の請求のため一括印刷の対象外 */
+/** 支払い周期の選択肢。永代（一度だけ払う人）は請求しないので選べない */
 const CYCLE_OPTIONS = [
   { value: '5,10', label: '五年一回・十年一回' },
   { value: '5', label: '五年一回のみ' },
   { value: '10', label: '十年一回のみ' },
+  { value: '1', label: '毎年のみ' },
+  { value: '1,5,10', label: '毎年・五年一回・十年一回' },
 ] as const;
 
-/** 請求月。ほぼ全件が3月だが、月未設定などを拾うため「すべて」も選べる */
-const MONTH_OPTIONS = [
-  { value: '3', label: '3月' },
-  { value: 'all', label: 'すべての月' },
-] as const;
+/** 請求月。五年・十年一回はほぼ3月、毎年払いは1〜12月に散らばる */
+const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1);
 
 function formatYen(amount: number) {
   return `¥${amount.toLocaleString('ja-JP')}`;
@@ -51,18 +62,21 @@ function defaultTargetYear(now: Date = new Date()): number {
 export default function BulkInvoicePrint() {
   const [year, setYear] = useState(() => defaultTargetYear());
   const [cycle, setCycle] = useState<string>('5,10');
-  const [month, setMonth] = useState<string>('3');
+  const [month, setMonth] = useState(3);
   const [includeOverdue, setIncludeOverdue] = useState(true);
   const [excludedIds, setExcludedIds] = useState<Set<string>>(new Set());
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isConfirming, setIsConfirming] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordResult, setRecordResult] = useState<RecordBulkInvoiceResult | null>(null);
 
   const billingYears = useMemo(() => cycle.split(',').map(Number), [cycle]);
 
-  const { data, isLoading, error } = useAsyncData(
+  const { data, isLoading, error, refetch } = useAsyncData(
     () =>
       getBulkInvoiceTargets({
         year,
-        ...(month === 'all' ? {} : { month: Number(month) }),
+        month,
         billingYears,
         includeOverdue,
       }),
@@ -74,6 +88,7 @@ export default function BulkInvoicePrint() {
   // 条件を変えたら除外指定はリセットする（別の対象集合に前回の除外を持ち越さない）
   useEffect(() => {
     setExcludedIds(new Set());
+    setRecordResult(null);
   }, [year, cycle, month, includeOverdue]);
 
   const selected = useMemo(
@@ -106,7 +121,7 @@ export default function BulkInvoicePrint() {
     try {
       const response = await generateBulkInvoice({
         year,
-        ...(month === 'all' ? {} : { month: Number(month) }),
+        month,
         billingYears,
         includeOverdue,
         // 全件が対象なら ID を送らず、サーバ側の抽出結果をそのまま使う
@@ -121,7 +136,10 @@ export default function BulkInvoicePrint() {
       }
 
       downloadPdfFromBase64(response.data.pdf, response.data.fileName);
-      showSuccess('請求書を出力しました', `${response.data.count}件を1つのPDFにまとめました`);
+      showSuccess(
+        '請求書を出力しました',
+        `${response.data.count}件を1つのPDFにまとめ、一人ひとりの書類の履歴に残しました`
+      );
     } catch (e) {
       showError('PDFの生成に失敗しました', e instanceof Error ? e.message : String(e));
     } finally {
@@ -129,18 +147,49 @@ export default function BulkInvoicePrint() {
     }
   };
 
+  const handleRecord = async () => {
+    setIsRecording(true);
+    setRecordResult(null);
+    try {
+      const response = await recordBulkInvoice({
+        year,
+        month,
+        billingYears,
+        includeOverdue,
+        // 確認した画面の人だけを記録する（後から対象に入った人を混ぜない）
+        contractPlotIds: selected.map((t) => t.contractPlotId),
+      });
+
+      if (!response.success) {
+        showError('請求を記録できませんでした', response.error.message);
+        return;
+      }
+
+      setRecordResult(response.data);
+      showSuccess('請求を記録しました', `${response.data.recorded}件を未収金一覧に載せました`);
+    } catch (e) {
+      showError('請求を記録できませんでした', e instanceof Error ? e.message : String(e));
+    } finally {
+      setIsRecording(false);
+      // 時間切れでも裏側では記録が終わっていることがあるので、失敗時も一覧を取り直す
+      await refetch();
+    }
+  };
+
+  const isBusy = isLoading || isGenerating || isRecording;
+
   return (
     <div className="flex flex-col h-full bg-kinari">
       <PageHeader
         title="請求書一括印刷"
-        subtitle="十年一回・五年一回払いの契約者へ、請求年の護持費のお知らせをまとめて印刷"
+        subtitle="請求年が来た契約者へ、護持費のお知らせをまとめて印刷"
         theme="matsu"
         icon={<Printer className="w-4 h-4 md:w-5 md:h-5 text-white" />}
       />
 
       <div className="flex-1 overflow-y-auto p-3 md:p-6 space-y-4 md:space-y-6">
         <div className="bg-white rounded-lg border border-gin p-3 md:p-4 shadow-elegant-sm">
-          <div className="flex flex-col lg:flex-row lg:items-end gap-3 lg:gap-4">
+          <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center gap-3 lg:gap-4">
             <div className="flex items-center gap-2">
               <label htmlFor="bulk-invoice-year" className="text-sm font-medium text-sumi whitespace-nowrap">
                 請求対象年
@@ -158,14 +207,14 @@ export default function BulkInvoicePrint() {
 
             <div className="flex items-center gap-2">
               <label className="text-sm font-medium text-sumi whitespace-nowrap">請求月</label>
-              <Select value={month} onValueChange={setMonth}>
+              <Select value={String(month)} onValueChange={(v) => setMonth(Number(v))}>
                 <SelectTrigger id="bulk-invoice-month" className="w-36" aria-label="請求月">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {MONTH_OPTIONS.map((o) => (
-                    <SelectItem key={o.value} value={o.value}>
-                      {o.label}
+                  {MONTH_OPTIONS.map((m) => (
+                    <SelectItem key={m} value={String(m)}>
+                      {m}月
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -175,7 +224,7 @@ export default function BulkInvoicePrint() {
             <div className="flex items-center gap-2">
               <label className="text-sm font-medium text-sumi whitespace-nowrap">支払い周期</label>
               <Select value={cycle} onValueChange={setCycle}>
-                <SelectTrigger id="bulk-invoice-cycle" className="w-48" aria-label="支払い周期">
+                <SelectTrigger id="bulk-invoice-cycle" className="w-56" aria-label="支払い周期">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -188,7 +237,7 @@ export default function BulkInvoicePrint() {
               </Select>
             </div>
 
-            <label className="flex items-center gap-2 text-sm text-sumi cursor-pointer">
+            <label className="flex items-center gap-2 text-sm text-sumi whitespace-nowrap cursor-pointer">
               <input
                 type="checkbox"
                 checked={includeOverdue}
@@ -198,12 +247,12 @@ export default function BulkInvoicePrint() {
               過去の請求漏れも含める
             </label>
 
-            <div className="lg:ml-auto">
+            <div className="flex flex-wrap gap-2 lg:ml-auto">
               <Button
                 variant="default"
                 size="sm"
                 onClick={handleGenerate}
-                disabled={selected.length === 0 || isLoading || isGenerating}
+                disabled={selected.length === 0 || isBusy}
               >
                 {isGenerating ? (
                   <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
@@ -212,9 +261,37 @@ export default function BulkInvoicePrint() {
                 )}
                 {selected.length}件をPDF出力
               </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsConfirming(true)}
+                disabled={selected.length === 0 || isBusy}
+              >
+                {isRecording ? (
+                  <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                ) : (
+                  <ClipboardCheck className="w-4 h-4 mr-1.5" />
+                )}
+                {selected.length}件を請求として記録
+              </Button>
             </div>
           </div>
+          <p className="mt-3 text-xs text-hai">
+            PDF出力は何回押しても請求は増えません。印刷が終わったら「請求として記録」を押すと、未収金一覧に載ります。
+          </p>
         </div>
+
+        <ConfirmDialog
+          open={isConfirming}
+          onOpenChange={setIsConfirming}
+          title={`${selected.length}件を請求として記録しますか？`}
+          description={`合計${formatYen(selectedAmount)}の請求を作り、未収金一覧に載せます。記録した人はこの一覧から消えるので、印刷がまだなら先にPDF出力をしてください。まとめて取り消すボタンはありません。`}
+          confirmLabel="記録する"
+          cancelLabel="やめる"
+          onConfirm={handleRecord}
+        />
+
+        {recordResult && <RecordResultPanel result={recordResult} />}
 
         {error && (
           <div className="bg-white rounded-lg border border-matsu-200 p-3 md:p-4 shadow-elegant-sm">
@@ -257,7 +334,7 @@ export default function BulkInvoicePrint() {
           <StatCard
             label="請求金額の合計"
             value={formatYen(selectedAmount)}
-            description={`${year}年${month === 'all' ? '' : `${month}月`}分`}
+            description={`${year}年${month}月分`}
             icon={<Wallet className="w-4 h-4" />}
             theme="ai"
           />
@@ -278,8 +355,8 @@ export default function BulkInvoicePrint() {
         ) : targets.length === 0 ? (
           <EmptyState
             icon={<Printer className="w-6 h-6" />}
-            title={`${year}年に請求する対象がありません`}
-            description="請求対象年を変えるか、支払い周期・請求月の条件を広げてください。年払いの契約者は一括印刷の対象外です。"
+            title={`${year}年${month}月に請求する対象がありません`}
+            description="記録が済んだ人は出ません。ほかの人を探す時は、請求対象年・請求月・支払い周期を変えてください。"
           />
         ) : (
           <TargetTable
@@ -291,6 +368,44 @@ export default function BulkInvoicePrint() {
           />
         )}
       </div>
+    </div>
+  );
+}
+
+function RecordResultPanel({ result }: { result: RecordBulkInvoiceResult }) {
+  return (
+    <div
+      role="status"
+      className="bg-white rounded-lg border border-matsu-200 p-3 md:p-4 shadow-elegant-sm space-y-1 text-sm text-sumi"
+    >
+      <p className="font-medium tabular-nums">
+        {result.recorded}件（合計{formatYen(result.totalAmount)}）の請求を作りました
+      </p>
+      {result.alreadyBilled > 0 && (
+        <p className="text-xs text-hai">
+          {result.alreadyBilled}件は同じ請求がすでにあったので、請求は増やしていません。
+        </p>
+      )}
+      {result.skipped > 0 && (
+        <p className="text-xs text-hai">
+          {result.skipped}件は、すでに記録が済んでいるなどの理由で何も変えていません。
+        </p>
+      )}
+      {result.needsReview.length > 0 && (
+        <div className="text-kohaku-dark">
+          <p className="font-medium">
+            次の{result.needsReview.length}
+            件は、今ある請求と年や金額が合わないため記録していません。区画の画面で請求を確かめてください。
+          </p>
+          <ul className="mt-1 list-disc pl-5 text-xs">
+            {result.needsReview.map((r) => (
+              <li key={r.contractPlotId}>
+                {r.displayNumber ?? '番号未設定'} {r.customerName}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
@@ -360,7 +475,7 @@ function TargetTable({
                       <div>{t.customerName}</div>
                       <div className="text-xs text-hai">{t.customerNameKana ?? ''}</div>
                     </td>
-                    <td className="px-4 py-3 text-sumi">{t.billingYears}年に1回</td>
+                    <td className="px-4 py-3 text-sumi">{t.billingYears === 1 ? '毎年' : `${t.billingYears}年に1回`}</td>
                     <td className="px-4 py-3 text-hai tabular-nums">{t.lastBillingMonth ?? '—'}</td>
                     <td className="px-4 py-3">
                       <span className="text-sumi tabular-nums">{t.targetYear}年</span>
@@ -407,7 +522,7 @@ function TargetTable({
               </div>
               <div className="flex items-end justify-between pt-2 border-t border-gin">
                 <p className="text-[10px] text-hai">
-                  {t.billingYears}年に1回 ・ 最終請求 {t.lastBillingMonth ?? '—'}
+                  {t.billingYears === 1 ? '毎年' : `${t.billingYears}年に1回`} ・ 最終請求 {t.lastBillingMonth ?? '—'}
                 </p>
                 <p className="text-sumi tabular-nums">{formatYen(t.amount)}</p>
               </div>

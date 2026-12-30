@@ -8,9 +8,11 @@ import {
 import { DocumentListView } from './document-list-view';
 import { DocumentDetailView } from './document-detail-view';
 import { DocumentForm } from './document-form';
+import { DocumentRecipientPicker } from './document/document-recipient-picker';
 import type { SavedFreeformTemplate } from '@/lib/freeform-templates';
 import { useDocumentMutations, DocumentDetail } from '@/hooks/useDocuments';
 import { printSavedPermitText } from '@/lib/api/documents';
+import { getPrimaryCustomer } from '@/lib/api/plots';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, FileText } from 'lucide-react';
@@ -61,6 +63,8 @@ export function DocumentManagement({
   const [savedFreeform, setSavedFreeform] = useState<SavedFreeformTemplate | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [documentToDelete, setDocumentToDelete] = useState<string | null>(null);
+  // 「書類管理」から作る時に選んだ相手（区画のページから開いた時は使わない）
+  const [recipient, setRecipient] = useState<PlotDetailResponse | null>(null);
 
   const { remove, download, downloadFile, isLoading: isMutating } =
     useDocumentMutations();
@@ -228,7 +232,14 @@ export function DocumentManagement({
 
       <div className="flex-1 overflow-auto">
         {viewMode === 'templates' && (
-          <div className="p-3 md:p-6">
+          <div className="space-y-4 p-3 md:p-6">
+            {!fromPlotOrCustomer && (
+              <DocumentRecipientPicker
+                recipient={recipient}
+                onSelect={setRecipient}
+                onClear={() => setRecipient(null)}
+              />
+            )}
             <DocumentTemplateGallery
               onSelectTemplate={handleSelectTemplate}
               onViewHistory={handleViewHistory}
@@ -265,13 +276,18 @@ export function DocumentManagement({
         )}
 
         {viewMode === 'create' && (
-          <div className="p-3 md:p-6">
+          <div className="space-y-4 p-3 md:p-6">
+            {!fromPlotOrCustomer && (
+              <DocumentRecipientPicker recipient={recipient} onSelect={setRecipient} />
+            )}
             <DocumentForm
-              contractPlotId={contractPlotId}
-              customerId={customerId}
+              contractPlotId={contractPlotId ?? recipient?.id}
+              customerId={
+                customerId ?? (recipient ? getPrimaryCustomer(recipient)?.id : undefined)
+              }
               templateId={selectedTemplateId || undefined}
               savedFreeform={savedFreeform}
-              plotDetail={plotDetail}
+              plotDetail={plotDetail ?? recipient ?? undefined}
               onBack={formOnBack}
               onSaved={handleSaved}
             />

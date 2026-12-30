@@ -152,6 +152,8 @@ export interface MonthBillingResult {
   skippedExisting: number;
   /** 5年・10年まとめて払う人。この操作では作らない */
   skippedPrepaid: number;
+  /** 永代（一度だけ払う人）。この操作では作らない */
+  skippedPerpetual: number;
   skippedNoAmount: number;
   skippedNoCustomer: number;
   needsReview: number;

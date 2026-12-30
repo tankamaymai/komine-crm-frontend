@@ -319,6 +319,13 @@ export function DocumentForm({
     { description: '', quantity: '1', unitPrice: '', amount: '0' },
   ]);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  // 新規作成中に PDF を作ると、その時点で書類が1つ保存される。作り直しや保存で
+  // 書類が増えないように覚えておく。相手が変わったら別の書類として扱う
+  const [generatedDocument, setGeneratedDocument] = useState<{
+    id: string;
+    contractPlotId: string;
+    templateType: string;
+  } | null>(null);
   const [freeText, setFreeText] = useState('');
   const [freeformSelectedId, setFreeformSelectedId] = useState<string | null>(null);
   const [postcardSelectedId, setPostcardSelectedId] = useState<string | null>(null);
@@ -363,6 +370,13 @@ export function DocumentForm({
     }
   }, [existingData]);
 
+  const savedDocumentId =
+    documentId ??
+    (generatedDocument?.contractPlotId === formData.contractPlotId &&
+    generatedDocument.templateType === formData.templateType
+      ? generatedDocument.id
+      : undefined);
+
   // テンプレート選択時 + 区画詳細からの自動挿入
   useEffect(() => {
     if (!templateId || isEditMode) return;
@@ -389,7 +403,7 @@ export function DocumentForm({
 
     setFormData((prev) => ({
       ...prev,
-      name: `${TEMPLATE_LABELS[templateId]}${nameSuffix}_${today}`,
+      name: `${savedFreeform?.name || TEMPLATE_LABELS[templateId]}${nameSuffix}_${today}`,
       type: docType,
       templateType: PDF_TEMPLATE_IDS.has(templateId) ? templateId : '',
       contractPlotId: plotDetail?.id || prev.contractPlotId,
@@ -400,7 +414,14 @@ export function DocumentForm({
     // 区画詳細がある場合はテンプレートデータを自動挿入
     if (plotDetail) {
       const autoFill = buildAutoFillData(plotDetail, templateId);
-      setTemplateData(autoFill.templateData);
+      // 入力した後に相手を選ぶこともある。自動で入る値が無い欄は、入力済みの文字を残す
+      setTemplateData((prev) => {
+        const next = { ...prev };
+        Object.entries(autoFill.templateData).forEach(([key, value]) => {
+          next[key] = value || prev[key] || '';
+        });
+        return next;
+      });
       setInvoiceItems(autoFill.invoiceItems);
     }
 
@@ -421,22 +442,13 @@ export function DocumentForm({
     return () => {
       cancelled = true;
     };
-  }, [templateId, isEditMode, plotDetail]);
+  }, [templateId, isEditMode, plotDetail, savedFreeform]);
 
   useEffect(() => {
     if (!savedFreeform) return;
-    const today = new Date().toLocaleDateString('ja-JP', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    });
     setTemplateData((prev) => ({
       ...prev,
       freeformBlocks: JSON.stringify(savedFreeform.blocks),
-    }));
-    setFormData((prev) => ({
-      ...prev,
-      name: `${savedFreeform.name}_${today}`,
     }));
   }, [savedFreeform]);
 
@@ -520,15 +532,16 @@ export function DocumentForm({
     const tPayload = buildTemplateDataPayload();
     let result: DocumentDetail | null = null;
 
-    if (isEditMode && documentId) {
+    if (savedDocumentId) {
       const updateData: UpdateDocumentRequest = {
         name: formData.name,
         description: formData.description || undefined,
-        status: formData.status,
+        // PDF を作っただけの書類は「生成済み」。画面の初期値の「下書き」で上書きしない
+        status: isEditMode ? formData.status : undefined,
         notes: formData.notes || undefined,
         templateData: Object.keys(tPayload).length > 0 ? tPayload : undefined,
       };
-      result = await update(documentId, updateData);
+      result = await update(savedDocumentId, updateData);
     } else {
       const createData: CreateDocumentRequest = {
         name: formData.name,
@@ -574,11 +587,20 @@ export function DocumentForm({
           | 'payment-guide',
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         templateData: tPayload as any,
-        documentId: documentId,
+        documentId: savedDocumentId,
         name: formData.name || undefined,
+        contractPlotId: formData.contractPlotId || undefined,
+        customerId: formData.customerId || undefined,
       });
 
       if (result) {
+        if (!isEditMode) {
+          setGeneratedDocument({
+            id: result.documentId,
+            contractPlotId: formData.contractPlotId,
+            templateType: formData.templateType,
+          });
+        }
         downloadPdfFromBase64(result.pdf, `${formData.name || 'document'}.pdf`);
         toast.success(
           `PDF生成完了 (${(result.fileSize / 1024).toFixed(1)} KB)`

@@ -1066,17 +1066,74 @@ export async function getBulkInvoiceTargets(
   });
 }
 
+/** 数百件をまとめて処理するため、既定の30秒では足りないことがある */
+const BULK_INVOICE_TIMEOUT_MS = 180_000;
+
+/** 印刷すると、一人ひとりの書類の履歴にも残る */
+export type BulkInvoicePrintResult = GenerateBulkInvoiceResponse & {
+  /** 書類の履歴に残した件数 */
+  savedCount: number;
+};
+
+export type RecordBulkInvoiceRequest = Omit<
+  GenerateBulkInvoiceRequest,
+  'contractPlotIds' | 'textStylePreset'
+> & { contractPlotIds: string[] };
+
+export interface RecordBulkInvoiceResult {
+  /** 新しく請求を作った件数 */
+  recorded: number;
+  /** 新しく作った請求の合計（円） */
+  totalAmount: number;
+  /** 同じ請求が既にあり、最終請求月だけ進めた件数 */
+  alreadyBilled: number;
+  /** ほかの人が先に記録したなどで、対象ではなくなっていた件数 */
+  skipped: number;
+  /** 今ある請求と食い違うため、何も変えなかった人 */
+  needsReview: { contractPlotId: string; displayNumber: string | null; customerName: string }[];
+}
+
 /**
  * 対象の請求書を 1 ファイルの PDF にまとめて生成する
  */
 export async function generateBulkInvoice(
   request: GenerateBulkInvoiceRequest
-): Promise<ApiResponse<GenerateBulkInvoiceResponse>> {
+): Promise<ApiResponse<BulkInvoicePrintResult>> {
   if (shouldUseMockData()) {
     return mockGenerateBulkInvoice(request);
   }
 
-  return apiPost<GenerateBulkInvoiceResponse>('/documents/bulk-invoice/generate', request);
+  return apiPost<BulkInvoicePrintResult>(
+    '/documents/bulk-invoice/generate',
+    request,
+    BULK_INVOICE_TIMEOUT_MS
+  );
+}
+
+/**
+ * 印刷した人を「請求済み」として記録する（請求を作り、最終請求月を進める）
+ */
+export async function recordBulkInvoice(
+  request: RecordBulkInvoiceRequest
+): Promise<ApiResponse<RecordBulkInvoiceResult>> {
+  if (shouldUseMockData()) {
+    return {
+      success: true,
+      data: {
+        recorded: request.contractPlotIds.length,
+        totalAmount: 0,
+        alreadyBilled: 0,
+        skipped: 0,
+        needsReview: [],
+      },
+    };
+  }
+
+  return apiPost<RecordBulkInvoiceResult>(
+    '/documents/bulk-invoice/record',
+    request,
+    BULK_INVOICE_TIMEOUT_MS
+  );
 }
 
 async function mockGetBulkInvoiceTargets(
@@ -1132,7 +1189,7 @@ async function mockGetBulkInvoiceTargets(
 
 async function mockGenerateBulkInvoice(
   request: GenerateBulkInvoiceRequest
-): Promise<ApiResponse<GenerateBulkInvoiceResponse>> {
+): Promise<ApiResponse<BulkInvoicePrintResult>> {
   await new Promise((resolve) => setTimeout(resolve, 500));
 
   const mockPdf = 'JVBERi0xLjQKJeLjz9MKMSAwIG9iago8PAovVHlwZSAvQ2F0YWxvZwovUGFnZXMgMiAwIFIKPj4KZW5kb2Jq';
@@ -1146,6 +1203,7 @@ async function mockGenerateBulkInvoice(
       fileName: `護持費のお知らせ_${request.year}03_${count}件.pdf`,
       fileSize: mockPdf.length,
       count,
+      savedCount: count,
     },
   };
 }

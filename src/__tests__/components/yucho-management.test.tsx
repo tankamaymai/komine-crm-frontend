@@ -141,6 +141,7 @@ beforeEach(() => {
       created: 2,
       skippedExisting: 1,
       skippedPrepaid: 0,
+      skippedPerpetual: 0,
       skippedNoAmount: 0,
       skippedNoCustomer: 0,
       needsReview: 0,
@@ -163,6 +164,13 @@ describe('YuchoManagement', () => {
       category: 'management',
     });
     expect(screen.queryByText(/合祀/)).not.toBeInTheDocument();
+  });
+
+  it('永代の人には請求を作らないことを書く', async () => {
+    render(<YuchoManagement />);
+    await waitFor(() => expect(screen.getAllByText('見本 太郎').length).toBeGreaterThan(0));
+
+    expect(screen.getByText(/永代（一度だけ払う人）/)).toBeInTheDocument();
   });
 
   it('引き落とし日はその月の全部の日から選べて、ゆうちょの休みは選べない', async () => {
