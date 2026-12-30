@@ -16,10 +16,12 @@ import BulkInvoicePrint from '@/components/document/bulk-invoice-print';
 
 const getBulkInvoiceTargets = jest.fn();
 const generateBulkInvoice = jest.fn();
+const recordBulkInvoice = jest.fn();
 const downloadPdfFromBase64 = jest.fn();
 jest.mock('@/lib/api/documents', () => ({
   getBulkInvoiceTargets: (...a: unknown[]) => getBulkInvoiceTargets(...a),
   generateBulkInvoice: (...a: unknown[]) => generateBulkInvoice(...a),
+  recordBulkInvoice: (...a: unknown[]) => recordBulkInvoice(...a),
   downloadPdfFromBase64: (...a: unknown[]) => downloadPdfFromBase64(...a),
 }));
 
@@ -113,7 +115,12 @@ beforeEach(() => {
       fileName: '護持費のお知らせ_202703_2件.pdf',
       fileSize: 8,
       count: 2,
+      savedCount: 2,
     },
+  });
+  recordBulkInvoice.mockResolvedValue({
+    success: true,
+    data: { recorded: 2, totalAmount: 114620, alreadyBilled: 0, skipped: 0, needsReview: [] },
   });
 });
 
@@ -221,5 +228,122 @@ describe('請求書一括印刷', () => {
 
     await waitFor(() => expect(showError).toHaveBeenCalled());
     expect(downloadPdfFromBase64).not.toHaveBeenCalled();
+  });
+
+  it('毎年払いの人だけを選べる', async () => {
+    const user = userEvent.setup();
+    render(<BulkInvoicePrint />);
+    await screen.findAllByText('山田 太郎');
+
+    await user.click(screen.getByRole('button', { name: '毎年のみ' }));
+
+    await waitFor(() =>
+      expect(getBulkInvoiceTargets).toHaveBeenLastCalledWith(
+        expect.objectContaining({ billingYears: [1] })
+      )
+    );
+  });
+
+  it('請求月は1〜12月から選べ、選んだ月を必ず送る', async () => {
+    const user = userEvent.setup();
+    render(<BulkInvoicePrint />);
+    await screen.findAllByText('山田 太郎');
+
+    // 「すべての月」は月を送らないため、裏側で3月として扱われていた
+    expect(screen.queryByRole('button', { name: 'すべての月' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '12月' }));
+
+    await waitFor(() =>
+      expect(getBulkInvoiceTargets).toHaveBeenLastCalledWith(expect.objectContaining({ month: 12 }))
+    );
+  });
+
+  it('印刷しただけでは請求を記録しない', async () => {
+    const user = userEvent.setup();
+    render(<BulkInvoicePrint />);
+    await screen.findAllByText('山田 太郎');
+
+    await user.click(screen.getByRole('button', { name: /2件をPDF出力/ }));
+
+    await waitFor(() => expect(downloadPdfFromBase64).toHaveBeenCalled());
+    expect(recordBulkInvoice).not.toHaveBeenCalled();
+    expect(showSuccess.mock.calls[0]!.join(' ')).toContain('書類の履歴に残しました');
+  });
+
+  it('確認で「記録する」を押した時だけ、選んだ人を記録して一覧を取り直す', async () => {
+    const user = userEvent.setup();
+    render(<BulkInvoicePrint />);
+    await screen.findAllByText('山田 太郎');
+    await user.click(screen.getAllByLabelText('山田 太郎 を印刷対象にする')[0]!);
+
+    await user.click(screen.getByRole('button', { name: /1件を請求として記録/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('1件');
+    expect(dialog).toHaveTextContent('¥31,820');
+    expect(recordBulkInvoice).not.toHaveBeenCalled();
+    const loadedBefore = getBulkInvoiceTargets.mock.calls.length;
+
+    await user.click(screen.getByRole('button', { name: '記録する' }));
+
+    await waitFor(() => expect(recordBulkInvoice).toHaveBeenCalledTimes(1));
+    expect(recordBulkInvoice.mock.calls[0]![0]).toMatchObject({
+      month: 3,
+      billingYears: [5, 10],
+      includeOverdue: true,
+      contractPlotIds: ['cp-2'],
+    });
+    await waitFor(() =>
+      expect(getBulkInvoiceTargets.mock.calls.length).toBeGreaterThan(loadedBefore)
+    );
+  });
+
+  it('確認でやめたら記録しない', async () => {
+    const user = userEvent.setup();
+    render(<BulkInvoicePrint />);
+    await screen.findAllByText('山田 太郎');
+
+    await user.click(screen.getByRole('button', { name: /2件を請求として記録/ }));
+    await user.click(await screen.findByRole('button', { name: 'やめる' }));
+
+    expect(recordBulkInvoice).not.toHaveBeenCalled();
+  });
+
+  it('記録できなかった人の名前を画面に残す', async () => {
+    const user = userEvent.setup();
+    recordBulkInvoice.mockResolvedValue({
+      success: true,
+      data: {
+        recorded: 1,
+        totalAmount: 82800,
+        alreadyBilled: 0,
+        skipped: 0,
+        needsReview: [{ contractPlotId: 'cp-2', displayNumber: 'B-9', customerName: '佐藤 花子' }],
+      },
+    });
+    render(<BulkInvoicePrint />);
+    await screen.findAllByText('山田 太郎');
+
+    await user.click(screen.getByRole('button', { name: /2件を請求として記録/ }));
+    await user.click(await screen.findByRole('button', { name: '記録する' }));
+
+    const result = await screen.findByRole('status');
+    expect(result).toHaveTextContent('1件');
+    expect(result).toHaveTextContent('B-9 佐藤 花子');
+  });
+
+  it('記録に失敗したら知らせる', async () => {
+    const user = userEvent.setup();
+    recordBulkInvoice.mockResolvedValue({
+      success: false,
+      error: { code: 'INTERNAL', message: '失敗しました' },
+    });
+    render(<BulkInvoicePrint />);
+    await screen.findAllByText('山田 太郎');
+
+    await user.click(screen.getByRole('button', { name: /2件を請求として記録/ }));
+    await user.click(await screen.findByRole('button', { name: '記録する' }));
+
+    await waitFor(() => expect(showError).toHaveBeenCalled());
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });

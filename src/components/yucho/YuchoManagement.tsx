@@ -481,7 +481,7 @@ export default function YuchoManagement() {
           <p className="text-sm font-medium text-sumi">この月の請求を作る</p>
           <p className="text-xs text-hai">
             請求月が{billingMonth}月で、{billingYear}年の請求がまだ無い人に、管理料の請求を作ります。
-            5年・10年まとめて払う人は、ここでは作りません。
+            5年・10年まとめて払う人と、永代（一度だけ払う人）は、ここでは作りません。
             {billingMonth === 3 ? ' 請求月が空の人は、3月として作ります。' : ''}
           </p>
           {monthBillingError ? (
