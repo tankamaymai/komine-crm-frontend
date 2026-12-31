@@ -13,14 +13,18 @@ import {
   isInView,
   panBy,
   pointsAttr,
+  unionBounds,
   viewBoxOf,
+  viewOf,
   zoomAt,
+  type MapBounds,
   type MapView,
   type ScreenSize,
 } from '@/lib/cemetery-map/geometry';
 import { MAP_COLORS } from '@/lib/cemetery-map/look';
 import type { CemeteryFrameStatuses, CemeteryMap } from '@/lib/cemetery-map/types';
 import { BaseLayer, FrameLayer, NameLayer, NumberLayer, StatusPaints } from './CemeteryMapLayers';
+import { CemeteryMapMark } from './CemeteryMapMark';
 
 /** 1つの墓所を見せる時の大きさ */
 const CLOSE_SCALE = 6;
@@ -58,11 +62,20 @@ function ControlButton({
   );
 }
 
+/** 案内するお墓。key が変わるたびに、その場所へ地図を動かす */
+export interface CemeteryMapMarkTarget {
+  key: string;
+  frameIds: string[];
+  /** 枠が決まっていない時に示す区 */
+  sectionKey: string | null;
+}
+
 interface CemeteryMapCanvasProps {
   map: CemeteryMap;
   /** null = 読めていない。色を付けない */
   statuses: CemeteryFrameStatuses | null;
   selectedId: string | null;
+  mark: CemeteryMapMarkTarget | null;
   onSelect: (frameId: string | null) => void;
 }
 
@@ -70,7 +83,13 @@ interface CemeteryMapCanvasProps {
  * 霊園の地図。動かすたびに数千の枠を描き直さないよう、
  * 見えている範囲は React の状態にせず viewBox を直接書き換える。
  */
-export function CemeteryMapCanvas({ map, statuses, selectedId, onSelect }: CemeteryMapCanvasProps) {
+export function CemeteryMapCanvas({
+  map,
+  statuses,
+  selectedId,
+  mark,
+  onSelect,
+}: CemeteryMapCanvasProps) {
   const areaRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const viewRef = useRef<MapView | null>(null);
@@ -82,10 +101,21 @@ export function CemeteryMapCanvas({ map, statuses, selectedId, onSelect }: Cemet
   const bounds = useMemo(() => contentBounds(map), [map]);
   const framesById = useMemo(() => new Map(map.frames.map((frame) => [frame.id, frame])), [map]);
   const selected = selectedId ? framesById.get(selectedId) : undefined;
-  const selectedRef = useRef(selected);
+  const markedFrames = mark?.frameIds.flatMap((id) => framesById.get(id) ?? []) ?? [];
+  const markedSection = map.base.sections.find((section) => section.key === mark?.sectionKey);
+
+  /** 画面の外に出したくない範囲 */
+  const target = selected
+    ? boundsOf(selected.corners)
+    : markedFrames.length > 0
+      ? unionBounds(markedFrames.map((frame) => boundsOf(frame.corners)))
+      : markedSection && markedSection.outline.length > 0
+        ? boundsOf(markedSection.outline.flat())
+        : null;
+  const targetRef = useRef(target);
   useLayoutEffect(() => {
-    selectedRef.current = selected;
-  }, [selected]);
+    targetRef.current = target;
+  });
 
   const show = useCallback((view: MapView) => {
     viewRef.current = view;
@@ -117,18 +147,19 @@ export function CemeteryMapCanvas({ map, statuses, selectedId, onSelect }: Cemet
     if (sizeRef.current.width > 0) show(fitView(bounds, sizeRef.current));
   }, [bounds, show]);
 
+  const closeUp = useCallback(
+    (box: MapBounds, maxScale = CLOSE_SCALE) => {
+      const view = viewOf(box, sizeRef.current, 1.6);
+      return clampView({ ...view, k: Math.min(maxScale, view.k) }, bounds, sizeRef.current);
+    },
+    [bounds]
+  );
+
   // 大きさが決まった時と変わった時
   useLayoutEffect(() => {
     const area = areaRef.current;
     if (!area) return;
     viewRef.current = null;
-
-    const centerOn = (k: number) => {
-      const frame = selectedRef.current;
-      if (!frame) return null;
-      const [x1, y1, x2, y2] = boundsOf(frame.corners);
-      return { k, cx: (x1 + x2) / 2, cy: (y1 + y2) / 2 };
-    };
 
     const resize = () => {
       const { width, height } = area.getBoundingClientRect();
@@ -139,8 +170,7 @@ export function CemeteryMapCanvas({ map, statuses, selectedId, onSelect }: Cemet
 
       const whole = fitView(bounds, size);
       if (!before.view) {
-        const close = centerOn(Math.max(CLOSE_SCALE, whole.k));
-        show(close ? clampView(close, bounds, size) : whole);
+        show(targetRef.current ? closeUp(targetRef.current) : whole);
         return;
       }
       if (before.view.k <= fitView(bounds, before.size).k * 1.001) {
@@ -148,17 +178,23 @@ export function CemeteryMapCanvas({ map, statuses, selectedId, onSelect }: Cemet
         return;
       }
       const next = clampView(before.view, bounds, size);
-      const box = selectedRef.current && boundsOf(selectedRef.current.corners);
+      const box = targetRef.current;
       const isLost =
         box && isInView(box, before.view, before.size) && !isInView(box, next, size);
-      show((isLost && centerOn(next.k)) || next);
+      show(isLost ? closeUp(box, next.k) : next);
     };
 
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(area);
     return () => observer.disconnect();
-  }, [bounds, show]);
+  }, [bounds, closeUp, show]);
+
+  // 地図の外で選ばれたお墓へ動く
+  const markKey = mark?.key;
+  useLayoutEffect(() => {
+    if (markKey && targetRef.current && viewRef.current) show(closeUp(targetRef.current));
+  }, [markKey, closeUp, show]);
 
   // React の onWheel ではページの動きを止められない
   useEffect(() => {
@@ -285,6 +321,7 @@ export function CemeteryMapCanvas({ map, statuses, selectedId, onSelect }: Cemet
           <FrameLayer frames={map.frames} statuses={statuses} prefix={paintPrefix} />
           <NumberLayer frames={map.frames} />
           <NameLayer map={map} />
+          {mark && <CemeteryMapMark frames={markedFrames} section={markedSection} />}
           {selected && (
             <g
               data-selected-frame={selected.id}

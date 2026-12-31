@@ -93,3 +93,44 @@ export interface CemeteryFrameDetail {
   status: CemeteryFrameStatus;
   plots: CemeteryFramePlot[];
 }
+
+/** 案内するお墓の候補 */
+export interface CemeteryMapCandidate {
+  contractPlotId: string;
+  contractorName: string | null;
+  buriedNames: string[];
+  period: string;
+  areaName: string;
+  plotNumber: string;
+  displayNumber: string | null;
+  status: 'contracted' | 'reserved';
+}
+
+export interface CemeterySearchResult {
+  items: CemeteryMapCandidate[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+/** 1つの契約のお墓が、地図のどこにあるか */
+export interface CemeteryMapLocation {
+  contractPlotId: string;
+  physicalPlotId: string;
+  state: 'placed' | 'unplaced' | 'terminated';
+  status: CemeteryFramePlot['overlayStatus'];
+  contractorName: string | null;
+  period: string;
+  sectionTitle: string;
+  plotNumber: string;
+  displayNumber: string | null;
+  /** 印を付ける枠。placed の時だけ入る */
+  frameIds: string[];
+  /** 区の範囲。unplaced では、一つに決まる時だけ入る */
+  sectionKey: string | null;
+  facility: boolean;
+  /** 施設の中の並びを示す区画図 */
+  plotMapId: string | null;
+  /** 合祀の予定日を過ぎている */
+  burialDue: boolean;
+}

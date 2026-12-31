@@ -34,6 +34,14 @@ export function boundsOf(points: MapPoint[]): MapBounds {
   return box;
 }
 
+export const unionBounds = (list: MapBounds[]): MapBounds =>
+  boundsOf(
+    list.flatMap(([x1, y1, x2, y2]): MapPoint[] => [
+      [x1, y1],
+      [x2, y2],
+    ])
+  );
+
 /** 描いてあるもの全部が入る範囲。用紙の外にはみ出した分は数えない */
 export function contentBounds(map: CemeteryMap): MapBounds {
   const box = boundsOf([
@@ -156,7 +164,7 @@ export function labelBox(corners: MapPoint[]): LabelBox {
 }
 
 /** 半角はおよそ0.58文字分の幅 */
-const textWidth = (text: string) =>
+export const textWidth = (text: string) =>
   [...text].reduce((sum, char) => sum + (/[ -~]/.test(char) ? 0.58 : 1), 0);
 
 /** 「27・28・29」のような長い番号は、いちばん大きな字で入る行数に分ける */

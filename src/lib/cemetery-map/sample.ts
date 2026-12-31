@@ -3,6 +3,8 @@ import type {
   CemeteryFrameStatus,
   CemeteryFrameStatuses,
   CemeteryMap,
+  CemeteryMapLocation,
+  CemeterySearchResult,
   MapPoint,
 } from './types';
 
@@ -105,4 +107,59 @@ export function sampleFrameDetail(frameId: string): CemeteryFrameDetail | null {
     status,
     plots,
   };
+}
+
+const location = (
+  number: string,
+  frameId: string | null,
+  extra: Partial<CemeteryMapLocation> = {}
+): CemeteryMapLocation => ({
+  contractPlotId: `sample-contract-${number}`,
+  physicalPlotId: `sample-plot-${number}`,
+  state: frameId ? 'placed' : 'unplaced',
+  status: 'contracted',
+  contractorName: '見本 花子',
+  period: '第1期',
+  sectionTitle: '見本区',
+  plotNumber: number,
+  displayNumber: number,
+  frameIds: frameId ? [frameId] : [],
+  sectionKey: '見本',
+  facility: false,
+  plotMapId: null,
+  burialDue: false,
+  ...extra,
+});
+
+const SAMPLE_LOCATIONS: CemeteryMapLocation[] = [
+  location('1', 'sample-1'),
+  location('2', 'sample-2', { status: 'reserved' }),
+  location('4', 'sample-4', { contractorName: '見本 一郎' }),
+  location('7', null, { contractorName: '見本 二郎' }),
+  location('8', 'sample-hall', {
+    contractorName: '見本 三郎',
+    period: '第2期',
+    sectionTitle: '見本堂',
+    sectionKey: '見本堂',
+    facility: true,
+  }),
+];
+
+export const sampleLocation = (contractPlotId: string): CemeteryMapLocation | null =>
+  SAMPLE_LOCATIONS.find((item) => item.contractPlotId === contractPlotId) ?? null;
+
+export function sampleSearch(query: string): CemeterySearchResult {
+  const items = SAMPLE_LOCATIONS.filter(
+    (item) => item.contractorName?.includes(query) || item.displayNumber?.includes(query)
+  ).map((item) => ({
+    contractPlotId: item.contractPlotId,
+    contractorName: item.contractorName,
+    buriedNames: [],
+    period: item.period,
+    areaName: item.sectionTitle,
+    plotNumber: item.plotNumber,
+    displayNumber: item.displayNumber,
+    status: item.status === 'reserved' ? ('reserved' as const) : ('contracted' as const),
+  }));
+  return { items, total: items.length, page: 1, pageSize: 8 };
 }

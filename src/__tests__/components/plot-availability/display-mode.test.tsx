@@ -20,8 +20,11 @@ jest.mock('@/lib/api/plot-inventory', () =>
 );
 jest.mock('@/hooks/useMasters', () => ({ useMasters: () => ({ sectionNames: [] }) }));
 jest.mock('@/components/cemetery-map/CemeteryMapView', () => ({
-  CemeteryMapView: ({ initialFrameId }: { initialFrameId: string | null }) => (
-    <div data-testid="cemetery-map">{initialFrameId}</div>
+  CemeteryMapView: (props: { initialFrameId: string | null; initialLocateId: string | null }) => (
+    <div data-testid="cemetery-map">
+      {props.initialFrameId}
+      {props.initialLocateId && `お墓 ${props.initialLocateId}`}
+    </div>
   ),
 }));
 jest.mock('@/components/plot-map/PlotMapSection', () => ({ PlotMapSection: () => <div /> }));
@@ -53,6 +56,12 @@ describe('区画残数管理の表示形式', () => {
     query = 'frame=abc';
     await show();
     expect(screen.getByTestId('cemetery-map')).toHaveTextContent('abc');
+  });
+
+  it('台帳から来た時は、案内するお墓の契約を地図に渡す', async () => {
+    query = 'locate=contract-1';
+    await show();
+    expect(screen.getByTestId('cemetery-map')).toHaveTextContent('お墓 contract-1');
   });
 
   it('区画図の住所で開いた時は、今までどおり区画別を出す', async () => {

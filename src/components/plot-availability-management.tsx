@@ -437,6 +437,7 @@ export default function PlotAvailabilityManagement() {
         {isCemeteryMap ? (
           <CemeteryMapView
             initialFrameId={searchParams.get('frame')}
+            initialLocateId={searchParams.get('locate')}
             refreshKey={cemeteryMapRefreshKey}
             canRegister={canRegisterVacant}
             onShowSections={() => setDisplayMode('section')}
