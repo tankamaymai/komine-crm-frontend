@@ -220,11 +220,19 @@ export const NumberLayer = memo(function NumberLayer({ frames }: { frames: Cemet
   );
 });
 
-/** 区の名前と目印 */
-export const NameLayer = memo(function NameLayer({ map }: { map: CemeteryMap }) {
+/** 区の名前と目印。zoom = 字の大きさの倍率（紙では図の縮尺に合わせて変える）、minSize = 倍率を掛ける前の最低の大きさ */
+export const NameLayer = memo(function NameLayer({
+  map,
+  zoom = 1,
+  minSize = 0,
+}: {
+  map: CemeteryMap;
+  zoom?: number;
+  minSize?: number;
+}) {
   const { landmarks, sections } = map.base;
   const place = ([x, y]: MapPoint, angle = 0) =>
-    `translate(${x} ${y})${angle ? ` rotate(${angle})` : ''}`;
+    `translate(${x} ${y})${angle ? ` rotate(${angle})` : ''}${zoom === 1 ? '' : ` scale(${zoom})`}`;
   return (
     <g
       pointerEvents="none"
@@ -239,7 +247,7 @@ export const NameLayer = memo(function NameLayer({ map }: { map: CemeteryMap }) 
           <text
             key={i}
             transform={place(landmark.at, landmark.angle)}
-            fontSize={landmark.size ?? 9}
+            fontSize={Math.max(minSize, landmark.size ?? 9)}
             dy=".35em"
           >
             {landmark.label}
@@ -253,7 +261,7 @@ export const NameLayer = memo(function NameLayer({ map }: { map: CemeteryMap }) 
               <text
                 key={section.key}
                 transform={place(section.labelAt, section.angle)}
-                fontSize={section.size ?? 15}
+                fontSize={Math.max(minSize, section.size ?? 15)}
                 dy=".35em"
               >
                 {section.title}

@@ -2,19 +2,19 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { X } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { StatusBadge, type StatusBadgeProps } from '@/components/ui/status-badge';
 import { getCemeteryMapFrame } from '@/lib/api/cemetery-map';
 import { STATUS_LABELS } from '@/lib/cemetery-map/look';
+import { plotNumberText } from '@/lib/cemetery-map/naming';
 import type {
   CemeteryFrameDetail,
   CemeteryFramePlot,
   CemeteryFrameStatus,
 } from '@/lib/cemetery-map/types';
 import { formatDate } from '@/lib/format';
-import { isLegacyPlotNumber } from '@/lib/legacy-plot-display';
 import { cn } from '@/lib/utils';
+import { CemeteryMapPanel } from './CemeteryMapPanel';
 
 const BADGE_VARIANT: Record<CemeteryFrameStatus, StatusBadgeProps['variant']> = {
   contracted: 'neutral',
@@ -36,25 +36,23 @@ function Badge({ status }: { status: CemeteryFrameStatus }) {
   );
 }
 
-function plotName(plot: CemeteryFramePlot): string {
-  const number = plot.displayNumber || plot.plotNumber;
-  return !number || isLegacyPlotNumber(number) ? '番号なし' : `${number}番`;
-}
-
 function PlotItem({
   plot,
   showName,
   canRegister,
+  onPrint,
 }: {
   plot: CemeteryFramePlot;
   showName: boolean;
   canRegister: boolean;
+  onPrint: (contractPlotId: string) => void;
 }) {
+  const { contractPlotId } = plot;
   return (
     <li className="border-t border-gin py-3 first:border-t-0">
       {showName && (
         <div className="mb-2 flex items-center justify-between gap-2">
-          <span className="font-semibold tabular-nums text-sumi">{plotName(plot)}</span>
+          <span className="font-semibold tabular-nums text-sumi">{plotNumberText(plot)}</span>
           <Badge status={plot.overlayStatus} />
         </div>
       )}
@@ -74,13 +72,23 @@ function PlotItem({
         <dt className="text-hai">面積</dt>
         <dd className="tabular-nums">{plot.areaSqm}㎡</dd>
       </dl>
-      {plot.contractPlotId ? (
-        <Link
-          href={`/plots/${plot.contractPlotId}`}
-          className={cn(buttonVariants({ variant: 'matsu', size: 'sm' }), 'mt-3 w-full')}
-        >
-          台帳を開く
-        </Link>
+      {contractPlotId ? (
+        <div className="mt-3 flex gap-2">
+          <Link
+            href={`/plots/${contractPlotId}`}
+            className={cn(buttonVariants({ variant: 'matsu', size: 'sm' }), 'flex-1')}
+          >
+            台帳を開く
+          </Link>
+          <Button
+            size="sm"
+            variant="outline"
+            className="flex-1"
+            onClick={() => onPrint(contractPlotId)}
+          >
+            案内を印刷
+          </Button>
+        </div>
       ) : (
         plot.overlayStatus === 'vacant' &&
         canRegister && (
@@ -102,6 +110,8 @@ interface CemeteryFramePanelProps {
   status: CemeteryFrameStatus | null;
   refreshKey: number;
   canRegister: boolean;
+  /** この契約のお墓の「ご案内」を印刷したい */
+  onPrint: (contractPlotId: string) => void;
   onClose: () => void;
 }
 
@@ -110,6 +120,7 @@ export function CemeteryFramePanel({
   status,
   refreshKey,
   canRegister,
+  onPrint,
   onClose,
 }: CemeteryFramePanelProps) {
   const [result, setResult] = useState<{ frameId: string; detail: CemeteryFrameDetail | null }>();
@@ -131,69 +142,58 @@ export function CemeteryFramePanel({
   const detail = current?.detail;
 
   return (
-    <aside
-      aria-label="選んだ区画"
-      className="flex max-h-[45%] shrink-0 flex-col border-t border-gin bg-white md:max-h-none md:w-80 md:border-l md:border-t-0"
+    <CemeteryMapPanel
+      label="選んだ区画"
+      onClose={onClose}
+      heading={
+        detail && (
+          <>
+            <p className="text-xs text-hai">
+              {detail.period} {detail.sectionTitle}
+            </p>
+            <h2 className="break-words font-mincho text-lg text-sumi">
+              {detail.kind === 'facility'
+                ? detail.sectionTitle
+                : detail.label
+                  ? `${detail.label}番`
+                  : '番号なし'}
+            </h2>
+            <Badge status={detail.status} />
+          </>
+        )
+      }
     >
-      <div className="flex items-start justify-between gap-2 px-4 pb-2 pt-3">
-        <div className="min-w-0">
-          {detail && (
-            <>
-              <p className="text-xs text-hai">
-                {detail.period} {detail.sectionTitle}
-              </p>
-              <h2 className="break-words font-mincho text-lg text-sumi">
-                {detail.kind === 'facility'
-                  ? detail.sectionTitle
-                  : detail.label
-                    ? `${detail.label}番`
-                    : '番号なし'}
-              </h2>
-              <Badge status={detail.status} />
-            </>
-          )}
+      {!current && <p className="text-sm text-hai">読み込み中…</p>}
+      {current && !detail && (
+        <div className="space-y-3 text-sm text-beni">
+          <p>区画の内容を読み込めませんでした</p>
+          <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>
+            もう一度
+          </Button>
         </div>
-        <button
-          type="button"
-          aria-label="閉じる"
-          onClick={onClose}
-          className="-mr-2 -mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-elegant text-hai hover:bg-kinari hover:text-sumi focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-matsu"
-        >
-          <X className="h-5 w-5" aria-hidden="true" />
-        </button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4" aria-live="polite">
-        {!current && <p className="text-sm text-hai">読み込み中…</p>}
-        {current && !detail && (
-          <div className="space-y-3 text-sm text-beni">
-            <p>区画の内容を読み込めませんでした</p>
-            <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>
-              もう一度
-            </Button>
-          </div>
-        )}
-        {detail && detail.status === 'unlinked' && (
-          <p className="text-sm text-hai">
-            この番号は台帳の区画と結びついていません。空きかどうかは分かりません。
-          </p>
-        )}
-        {detail && detail.status === 'unsellable' && (
-          <p className="text-sm text-hai">この区画は売却できません。</p>
-        )}
-        {detail && detail.plots.length > 0 && (
-          <ul>
-            {detail.plots.map((plot) => (
-              <PlotItem
-                key={plot.id}
-                plot={plot}
-                // 1区画だけの墓所では、上の番号と状態の繰り返しになる
-                showName={detail.kind === 'facility' || detail.plots.length > 1}
-                canRegister={canRegister && detail.status !== 'unsellable'}
-              />
-            ))}
-          </ul>
-        )}
-      </div>
-    </aside>
+      )}
+      {detail && detail.status === 'unlinked' && (
+        <p className="text-sm text-hai">
+          この番号は台帳の区画と結びついていません。空きかどうかは分かりません。
+        </p>
+      )}
+      {detail && detail.status === 'unsellable' && (
+        <p className="text-sm text-hai">この区画は売却できません。</p>
+      )}
+      {detail && detail.plots.length > 0 && (
+        <ul>
+          {detail.plots.map((plot) => (
+            <PlotItem
+              key={plot.id}
+              plot={plot}
+              // 1区画だけの墓所では、上の番号と状態の繰り返しになる
+              showName={detail.kind === 'facility' || detail.plots.length > 1}
+              canRegister={canRegister && detail.status !== 'unsellable'}
+                onPrint={onPrint}
+            />
+          ))}
+        </ul>
+      )}
+    </CemeteryMapPanel>
   );
 }

@@ -6,6 +6,7 @@ import {
   isInView,
   labelBox,
   panBy,
+  unionBounds,
   viewBoxOf,
   viewOf,
   zoomAt,
@@ -91,5 +92,11 @@ describe('番号の置き方', () => {
     const { lines } = fitLabel('27・28・29・30', 10, 20);
     expect(lines.length).toBeGreaterThan(1);
     expect(lines.join('・')).toBe('27・28・29・30');
+  });
+});
+
+describe('unionBounds', () => {
+  it('すべてが入る範囲を返す', () => {
+    expect(unionBounds([[10, 20, 30, 40], [0, 25, 12, 60]])).toEqual([0, 20, 30, 60]);
   });
 });

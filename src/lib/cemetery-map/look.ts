@@ -13,6 +13,10 @@ export const MAP_COLORS = {
   landmark: '#5c4a33',
   halo: '#ffffff',
   selected: '#264348',
+  /** 案内するお墓の印。区画の色分けに使っていない赤 */
+  mark: '#b3261e',
+  /** 印刷する紙で、案内するお墓を塗る色。上に番号が読める薄さ */
+  markFill: '#f3b8b1',
 } as const;
 
 /** 描く順。[塗り, 縁] */

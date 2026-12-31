@@ -4,11 +4,15 @@ import {
   SAMPLE_CEMETERY_MAP,
   SAMPLE_CEMETERY_STATUSES,
   sampleFrameDetail,
+  sampleLocation,
+  sampleSearch,
 } from '@/lib/cemetery-map/sample';
 import type {
   CemeteryFrameDetail,
   CemeteryFrameStatuses,
   CemeteryMap,
+  CemeteryMapLocation,
+  CemeterySearchResult,
 } from '@/lib/cemetery-map/types';
 
 const BASE = '/plots/inventory/cemetery-map';
@@ -38,4 +42,26 @@ export async function getCemeteryMapFrame(
       : { success: false, error: { code: 'NOT_FOUND', message: '指定された枠が見つかりません' } };
   }
   return apiGet(`${BASE}/frames/${encodeURIComponent(frameId)}`);
+}
+
+/** 案内するお墓を探す（契約中と予約） */
+export async function searchCemeteryMap(
+  query: string,
+  page: number
+): Promise<ApiResponse<CemeterySearchResult>> {
+  if (shouldUseMockData()) return { success: true, data: sampleSearch(query) };
+  return apiGet(`${BASE}/search`, { q: query, page });
+}
+
+/** 契約のお墓の場所。決まっていない時はその理由 */
+export async function locateContractPlot(
+  contractPlotId: string
+): Promise<ApiResponse<CemeteryMapLocation>> {
+  if (shouldUseMockData()) {
+    const data = sampleLocation(contractPlotId);
+    return data
+      ? { success: true, data }
+      : { success: false, error: { code: 'NOT_FOUND', message: '指定された契約が見つかりません' } };
+  }
+  return apiGet(`${BASE}/locate`, { contractPlotId });
 }

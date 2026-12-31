@@ -9,7 +9,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, MapPin } from 'lucide-react';
 import {
   PlotDetailResponse,
   ContractStatus,
@@ -865,6 +865,12 @@ export default function PlotDetailView({
           )}
         </div>
         <div className="flex items-center gap-2 flex-shrink-0 flex-wrap">
+          <Link href={`/plot-availability?locate=${plotId}`} className="inline-flex">
+            <Button variant="outline" size="sm" className="gap-1.5">
+              <MapPin className="w-4 h-4" aria-hidden="true" />
+              <span>地図で見る</span>
+            </Button>
+          </Link>
           {/* 書類作成・履歴は PC 専用画面に遷移するためモバイルでは非表示 */}
           <Link href={`/plots/${plotId}/documents/create`} className="hidden sm:inline-flex">
             <Button variant="outline" size="sm" className="gap-1.5">

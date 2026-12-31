@@ -53,13 +53,18 @@ const at = (clientX: number, clientY: number, pointerId = 1, pointerType = 'mous
   clientX, clientY, pointerId, pointerType, button: 0, buttons: 1, bubbles: true,
 });
 
-function setup(props: Partial<{ statuses: CemeteryFrameStatuses | null; selectedId: string | null }> = {}) {
+type Mark = React.ComponentProps<typeof CemeteryMapCanvas>['mark'];
+
+function setup(
+  props: Partial<{ statuses: CemeteryFrameStatuses | null; selectedId: string | null; mark: Mark }> = {}
+) {
   const onSelect = jest.fn();
   const element = (next: typeof props = {}) => (
     <CemeteryMapCanvas
       map={SAMPLE_CEMETERY_MAP}
       statuses={SAMPLE_CEMETERY_STATUSES}
       selectedId={null}
+      mark={null}
       onSelect={onSelect}
       {...props}
       {...next}
@@ -213,5 +218,62 @@ describe('CemeteryMapCanvas', () => {
       expect(px).toBeGreaterThanOrEqual(nx);
       expect(px).toBeLessThanOrEqual(nx + nw);
     }
+  });
+});
+
+describe('案内するお墓の印', () => {
+  const marked = () =>
+    [...area().querySelectorAll('[data-marked-frame]')].map((e) => e.getAttribute('data-marked-frame'));
+  const isVisible = (id: string) => {
+    const [x, y, w, h] = viewBox();
+    const target = SAMPLE_CEMETERY_MAP.frames.find((f) => f.id === id)!;
+    return target.corners.every(([px, py]) => px >= x && px <= x + w && py >= y && py <= y + h);
+  };
+
+  it('一つのお墓が複数の枠を使っている時は、すべてに印を付けて全部を見せる', () => {
+    setup({ mark: { key: 'a', frameIds: ['sample-1', 'sample-6'], sectionKey: '見本' } });
+    expect(marked()).toEqual(['sample-1', 'sample-6']);
+    expect(isVisible('sample-1')).toBe(true);
+    expect(isVisible('sample-6')).toBe(true);
+  });
+
+  it('あとから選ばれたお墓へ、地図を動かして近づく', () => {
+    const { rerender } = setup();
+    const before = viewBox()[2];
+    rerender({ mark: { key: 'a', frameIds: ['sample-hall'], sectionKey: '見本堂' } });
+    expect(viewBox()[2]).toBeLessThan(before);
+    expect(isVisible('sample-hall')).toBe(true);
+  });
+
+  it('同じ印のまま描き直しても、動かした地図を戻さない', () => {
+    const mark = { key: 'a', frameIds: ['sample-1'], sectionKey: '見本' };
+    const { rerender } = setup({ mark });
+    fireEvent.keyDown(area(), { key: 'ArrowRight' });
+    const moved = viewBox();
+    rerender({ mark: { ...mark } });
+    expect(viewBox()).toEqual(moved);
+  });
+
+  it('同じお墓をもう一度選んだ時は、また近づく', () => {
+    const mark = { key: 'a', frameIds: ['sample-1'], sectionKey: '見本' };
+    const { rerender } = setup({ mark });
+    const close = viewBox();
+    fireEvent.click(screen.getByRole('button', { name: '全体に戻す' }));
+    expect(viewBox()[2]).toBeGreaterThan(close[2]);
+    rerender({ mark: { ...mark, key: 'b' } });
+    expect(viewBox()).toEqual(close);
+  });
+
+  it('場所が未登録の時は、枠ではなく区の範囲を示す', () => {
+    setup({ mark: { key: 'a', frameIds: [], sectionKey: '見本' } });
+    expect(marked()).toEqual([]);
+    expect(area().querySelector('[data-marked-section="見本"]')).not.toBeNull();
+  });
+
+  it('どこか分からない時は、全体を見せたままにする', () => {
+    const { rerender } = setup();
+    const whole = viewBox();
+    rerender({ mark: { key: 'a', frameIds: [], sectionKey: null } });
+    expect(viewBox()).toEqual(whole);
   });
 });
