@@ -6,6 +6,7 @@ import type {
   CemeteryMapLocation,
   CemeterySearchResult,
   MapPoint,
+  UnplacedGroup,
 } from './types';
 
 /** 見本用の架空の霊園。実在の場所・番号とは関係がない */
@@ -90,6 +91,8 @@ export function sampleFrameDetail(frameId: string): CemeteryFrameDetail | null {
     contractorName: overlayStatus === 'vacant' ? null : '見本 花子',
     reservationDate: overlayStatus === 'reserved' ? '2026-01-15' : null,
     contractPlotId: overlayStatus === 'vacant' ? null : `sample-contract-${number}`,
+    linkSource: 'auto' as const,
+    needsCheck: false,
   });
   const plots =
     status === 'partial'
@@ -105,6 +108,8 @@ export function sampleFrameDetail(frameId: string): CemeteryFrameDetail | null {
     period: section?.period ?? '',
     label: frame.label,
     status,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    undo: null,
     plots,
   };
 }
@@ -163,3 +168,56 @@ export function sampleSearch(query: string): CemeterySearchResult {
   }));
   return { items, total: items.length, page: 1, pageSize: 8 };
 }
+
+/** 地図に場所が無い、架空の区画 */
+export const SAMPLE_UNPLACED: UnplacedGroup[] = [
+  {
+    key: '見本',
+    sectionKey: '見本',
+    title: '見本区',
+    period: '第1期',
+    plots: [
+      {
+        physicalPlotId: 'sample-plot-7',
+        plotNumber: '7',
+        displayNumber: '7',
+        areaName: '見本',
+        status: 'contracted',
+        contractPlotId: 'sample-contract-7',
+        contractorName: '見本 二郎',
+        reason: 'unplaced',
+        frameIds: ['sample-5', 'sample-6'],
+      },
+      {
+        physicalPlotId: 'sample-plot-9',
+        plotNumber: '9',
+        displayNumber: '9',
+        areaName: '見本',
+        status: 'vacant',
+        contractPlotId: null,
+        contractorName: null,
+        reason: 'unplaced',
+        frameIds: [],
+      },
+    ],
+  },
+  {
+    key: '見本の外',
+    sectionKey: null,
+    title: '見本の外',
+    period: '',
+    plots: [
+      {
+        physicalPlotId: 'sample-plot-10',
+        plotNumber: '10',
+        displayNumber: '10',
+        areaName: '見本の外',
+        status: 'reserved',
+        contractPlotId: 'sample-contract-10',
+        contractorName: '見本 四郎',
+        reason: 'unplaced',
+        frameIds: [],
+      },
+    ],
+  },
+];

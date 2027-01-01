@@ -1,11 +1,21 @@
 import { isLegacyPlotNumber } from '@/lib/legacy-plot-display';
 import type { CemeteryMapLocation } from './types';
 
-/** 「72番」。取り込み用の番号しか無い区画は「番号なし」 */
-export function plotNumberText(plot: { displayNumber: string | null; plotNumber: string }): string {
+type Numbered = { displayNumber: string | null; plotNumber: string };
+
+/** 人に見せる番号。取り込み用の番号しか無い区画は空 */
+export function plotNumberOf(plot: Numbered): string {
   const number = plot.displayNumber || plot.plotNumber;
-  return !number || isLegacyPlotNumber(number) ? '番号なし' : `${number}番`;
+  return !number || isLegacyPlotNumber(number) ? '' : number;
 }
+
+const numberText = (number: string | null) => (number ? `${number}番` : '番号なし');
+
+/** 「72番」か「番号なし」 */
+export const plotNumberText = (plot: Numbered): string => numberText(plotNumberOf(plot));
+
+/** 地図の枠の呼び方 */
+export const frameText = (frame: { label: string | null }): string => numberText(frame.label);
 
 /** 台帳の区名「3」「A」を「3区」「A区」と読めるようにする */
 export const areaText = (name: string): string =>

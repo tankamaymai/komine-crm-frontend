@@ -184,3 +184,106 @@ export function fitLabel(label: string, w: number, h: number): { size: number; l
   }
   return best;
 }
+
+const centerOf = (quad: MapPoint[]): MapPoint => [
+  quad.reduce((sum, [x]) => sum + x, 0) / quad.length,
+  quad.reduce((sum, [, y]) => sum + y, 0) / quad.length,
+];
+
+const between = (a: MapPoint, b: MapPoint, t: number): MapPoint => [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t,
+];
+
+/** 番号を読む向きの横（右）と縦（下） */
+function directionsOf(quad: MapPoint[]): { right: MapPoint; down: MapPoint } {
+  const angle = (labelBox(quad).angle * Math.PI) / 180;
+  return {
+    right: [Math.cos(angle), Math.sin(angle)],
+    down: [-Math.sin(angle), Math.cos(angle)],
+  };
+}
+
+const along = ([x, y]: MapPoint, [dx, dy]: MapPoint) => x * dx + y * dy;
+
+export const moveQuad = (quad: MapPoint[], dx: number, dy: number): MapPoint[] =>
+  quad.map(([x, y]) => [x + dx, y + dy]);
+
+export function turnQuad(quad: MapPoint[], degrees: number): MapPoint[] {
+  const [cx, cy] = centerOf(quad);
+  const angle = (degrees * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  return quad.map(([x, y]) => [
+    cx + (x - cx) * cos - (y - cy) * sin,
+    cy + (x - cx) * sin + (y - cy) * cos,
+  ]);
+}
+
+/** 真ん中と向きはそのままで、横と縦の長さを何倍かにする */
+export function resizeQuad(
+  quad: MapPoint[],
+  widthRatio: number,
+  heightRatio: number
+): MapPoint[] {
+  const center = centerOf(quad);
+  const { right, down } = directionsOf(quad);
+  return quad.map(([x, y]) => {
+    const offset: MapPoint = [x - center[0], y - center[1]];
+    const w = along(offset, right) * widthRatio;
+    const h = along(offset, down) * heightRatio;
+    return [center[0] + right[0] * w + down[0] * h, center[1] + right[1] * w + down[1] * h];
+  });
+}
+
+/** 同じ幅に分ける。width は左から右へ、height は上から下へ並ぶ */
+export function splitQuad(
+  quad: MapPoint[],
+  count: number,
+  axis: 'width' | 'height'
+): MapPoint[][] {
+  const [a, b, c, d] = quad as [MapPoint, MapPoint, MapPoint, MapPoint];
+  const direction = directionsOf(quad)[axis === 'width' ? 'right' : 'down'];
+  const reach = (from: MapPoint, to: MapPoint) => Math.abs(along(to, direction) - along(from, direction));
+  // 分ける向きに沿っている2辺を、同じ割合で切る
+  const isAlongAB = reach(a, b) + reach(d, c) >= reach(b, c) + reach(a, d);
+  const parts = Array.from({ length: count }, (_, i): MapPoint[] => {
+    const [from, to] = [i / count, (i + 1) / count];
+    return isAlongAB
+      ? [between(a, b, from), between(a, b, to), between(d, c, to), between(d, c, from)]
+      : [between(a, d, from), between(b, c, from), between(b, c, to), between(a, d, to)];
+  });
+  return parts.sort((p, q) => along(centerOf(p), direction) - along(centerOf(q), direction));
+}
+
+/** これより浅い重なり（枠の幅に対する割合）は、描いた線のずれとみなす */
+const SHALLOW = 0.15;
+
+/** 2つの枠が重なっているか。辺が触れるだけ・少しかかるだけなら重なりとしない */
+export function overlaps(a: MapPoint[], b: MapPoint[]): boolean {
+  // どれか1つの向きから見て離れていれば、重なっていない
+  return [a, b].every((quad) =>
+    quad.every(([x, y], i) => {
+      const [nextX, nextY] = quad[(i + 1) % quad.length]!;
+      const length = Math.hypot(nextX - x, nextY - y);
+      if (length === 0) return true;
+      const direction: MapPoint = [(nextY - y) / length, (x - nextX) / length];
+      const [placesA, placesB] = [a, b].map((points) => points.map((p) => along(p, direction)));
+      const [minA, maxA] = [Math.min(...placesA!), Math.max(...placesA!)];
+      const [minB, maxB] = [Math.min(...placesB!), Math.max(...placesB!)];
+      const depth = Math.min(maxA - minB, maxB - minA);
+      return depth > SHALLOW * Math.min(maxA - minA, maxB - minB);
+    })
+  );
+}
+
+/** 隣に同じ形の枠を写す。番号を読む向きの右・左・下・上の順で、空いている所を選ぶ */
+export function besideQuad(quad: MapPoint[], others: MapPoint[][] = []): MapPoint[] {
+  const { right, down } = directionsOf(quad);
+  const copyTo = (direction: MapPoint, sign: 1 | -1) => {
+    const places = quad.map((point) => along(point, direction));
+    const length = (Math.max(...places) - Math.min(...places)) * sign;
+    return moveQuad(quad, direction[0] * length, direction[1] * length);
+  };
+  const spots = [copyTo(right, 1), copyTo(right, -1), copyTo(down, 1), copyTo(down, -1)];
+  return spots.find((spot) => !others.some((other) => overlaps(spot, other))) ?? spots[0]!;
+}

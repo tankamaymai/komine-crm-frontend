@@ -52,6 +52,12 @@ export function useCemeteryMap() {
     setIsLoading(false);
   }, [refreshStatuses]);
 
+  /** 地図を直した後に使う。読めなくても、今出している地図は残す */
+  const refreshMap = useCallback(async () => {
+    const [response] = await Promise.all([getCemeteryMap().catch(() => null), refreshStatuses()]);
+    if (response?.success && response.data.map) setMap(response.data.map);
+  }, [refreshStatuses]);
+
   useEffect(() => {
     void reload();
   }, [reload]);
@@ -72,5 +78,5 @@ export function useCemeteryMap() {
     };
   }, [hasMap, refreshStatuses]);
 
-  return { map, isLoading, error, statuses, statusError, reload, refreshStatuses };
+  return { map, isLoading, error, statuses, statusError, reload, refreshMap, refreshStatuses };
 }

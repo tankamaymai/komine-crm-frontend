@@ -137,4 +137,29 @@ describe('useCemeteryMap', () => {
     });
     expect(result.current.statuses?.['sample-1']).toBe('vacant');
   });
+
+  it('直した後の読み直しでは、地図を出したまま新しい形に替える', async () => {
+    const { result } = await open();
+    await waitFor(() => expect(result.current.statuses).not.toBeNull());
+    const seen: boolean[] = [];
+
+    map = { ...SAMPLE_CEMETERY_MAP, frames: SAMPLE_CEMETERY_MAP.frames.slice(1) };
+    statuses['sample-2'] = 'vacant';
+    await act(async () => {
+      const refreshing = result.current.refreshMap();
+      seen.push(result.current.isLoading, result.current.map === null);
+      await refreshing;
+    });
+    expect(seen).toEqual([false, false]);
+    expect(result.current.map?.frames).toHaveLength(SAMPLE_CEMETERY_MAP.frames.length - 1);
+    expect(result.current.statuses?.['sample-2']).toBe('vacant');
+  });
+
+  it('直した後の読み直しに失敗しても、今の地図は消さない', async () => {
+    const { result } = await open();
+    mapOk = false;
+    await act(async () => result.current.refreshMap());
+    expect(result.current.map?.name).toBe('見本の霊園');
+    expect(result.current.error).toBeNull();
+  });
 });

@@ -22,8 +22,9 @@ import {
   type ScreenSize,
 } from '@/lib/cemetery-map/geometry';
 import { MAP_COLORS } from '@/lib/cemetery-map/look';
-import type { CemeteryFrameStatuses, CemeteryMap } from '@/lib/cemetery-map/types';
+import type { CemeteryFrameStatuses, CemeteryMap, MapPoint } from '@/lib/cemetery-map/types';
 import { BaseLayer, FrameLayer, NameLayer, NumberLayer, StatusPaints } from './CemeteryMapLayers';
+import { CemeteryMapCandidates, CemeteryMapDrafts, type CemeteryMapDraft } from './CemeteryMapDrafts';
 import { CemeteryMapMark } from './CemeteryMapMark';
 
 /** 1つの墓所を見せる時の大きさ */
@@ -35,6 +36,8 @@ const DRAG_DISTANCE = { mouse: 5, touch: 10 };
 
 interface Gesture {
   frameId: string | null;
+  /** 直している途中の枠をつかんでいる */
+  isDraft: boolean;
   x: number;
   y: number;
   moved: boolean;
@@ -76,8 +79,19 @@ interface CemeteryMapCanvasProps {
   statuses: CemeteryFrameStatuses | null;
   selectedId: string | null;
   mark: CemeteryMapMarkTarget | null;
+  /** 場所を決める時の候補の枠 */
+  candidateIds?: string[];
+  /** 直している途中の、まだ保存していない枠 */
+  drafts?: CemeteryMapDraft[];
+  /** 下書きを引っぱった時に、地図の長さで動いた分を渡す */
+  onDraftMove?: (dx: number, dy: number) => void;
+  /** key が変わるたびに、この範囲へ地図を動かす */
+  focusOn?: { key: string; points: MapPoint[] } | null;
   onSelect: (frameId: string | null) => void;
 }
+
+const NO_IDS: string[] = [];
+const NO_DRAFTS: CemeteryMapDraft[] = [];
 
 /**
  * 霊園の地図。動かすたびに数千の枠を描き直さないよう、
@@ -88,6 +102,10 @@ export function CemeteryMapCanvas({
   statuses,
   selectedId,
   mark,
+  candidateIds = NO_IDS,
+  drafts = NO_DRAFTS,
+  onDraftMove,
+  focusOn = null,
   onSelect,
 }: CemeteryMapCanvasProps) {
   const areaRef = useRef<HTMLDivElement>(null);
@@ -102,16 +120,20 @@ export function CemeteryMapCanvas({
   const framesById = useMemo(() => new Map(map.frames.map((frame) => [frame.id, frame])), [map]);
   const selected = selectedId ? framesById.get(selectedId) : undefined;
   const markedFrames = mark?.frameIds.flatMap((id) => framesById.get(id) ?? []) ?? [];
+  const candidates = candidateIds.flatMap((id) => framesById.get(id) ?? []);
   const markedSection = map.base.sections.find((section) => section.key === mark?.sectionKey);
 
   /** 画面の外に出したくない範囲 */
-  const target = selected
-    ? boundsOf(selected.corners)
-    : markedFrames.length > 0
-      ? unionBounds(markedFrames.map((frame) => boundsOf(frame.corners)))
-      : markedSection && markedSection.outline.length > 0
-        ? boundsOf(markedSection.outline.flat())
-        : null;
+  const target =
+    drafts.length > 0
+      ? unionBounds(drafts.map((draft) => boundsOf(draft.corners)))
+      : selected
+        ? boundsOf(selected.corners)
+        : markedFrames.length > 0
+          ? unionBounds(markedFrames.map((frame) => boundsOf(frame.corners)))
+          : markedSection && markedSection.outline.length > 0
+            ? boundsOf(markedSection.outline.flat())
+            : null;
   const targetRef = useRef(target);
   useLayoutEffect(() => {
     targetRef.current = target;
@@ -159,7 +181,6 @@ export function CemeteryMapCanvas({
   useLayoutEffect(() => {
     const area = areaRef.current;
     if (!area) return;
-    viewRef.current = null;
 
     const resize = () => {
       const { width, height } = area.getBoundingClientRect();
@@ -196,6 +217,16 @@ export function CemeteryMapCanvas({
     if (markKey && targetRef.current && viewRef.current) show(closeUp(targetRef.current));
   }, [markKey, closeUp, show]);
 
+  const focusRef = useRef(focusOn);
+  useLayoutEffect(() => {
+    focusRef.current = focusOn;
+  });
+  const focusKey = focusOn?.key;
+  useLayoutEffect(() => {
+    const points = focusRef.current?.points ?? [];
+    if (focusKey && points.length > 0 && viewRef.current) show(closeUp(boundsOf(points)));
+  }, [focusKey, closeUp, show]);
+
   // React の onWheel ではページの動きを止められない
   useEffect(() => {
     const area = areaRef.current;
@@ -223,6 +254,7 @@ export function CemeteryMapCanvas({
     gesture.current = {
       frameId:
         (event.target as Element).closest('[data-frame-id]')?.getAttribute('data-frame-id') ?? null,
+      isDraft: (event.target as Element).closest('[data-draft]') !== null,
       x: event.clientX,
       y: event.clientY,
       moved: false,
@@ -250,7 +282,12 @@ export function CemeteryMapCanvas({
         if (Math.hypot(now.x - current.x, now.y - current.y) <= limit) return;
         current.moved = true;
       }
-      pan(now.x - last.x, now.y - last.y);
+      if (current.isDraft && onDraftMove) {
+        const { k } = viewRef.current ?? { k: 1 };
+        onDraftMove((now.x - last.x) / k, (now.y - last.y) / k);
+      } else {
+        pan(now.x - last.x, now.y - last.y);
+      }
     }
     pointers.current.set(event.pointerId, now);
   };
@@ -273,7 +310,7 @@ export function CemeteryMapCanvas({
     if (!pointers.current.delete(event.pointerId) || pointers.current.size > 0) return;
     const finished = gesture.current;
     gesture.current = null;
-    if (finished && !finished.moved) press(finished.frameId, finished.x, finished.y);
+    if (finished && !finished.moved && !finished.isDraft) press(finished.frameId, finished.x, finished.y);
   };
 
   const handlePointerCancel = (event: PointerEvent<HTMLDivElement>) => {
@@ -322,6 +359,7 @@ export function CemeteryMapCanvas({
           <NumberLayer frames={map.frames} />
           <NameLayer map={map} />
           {mark && <CemeteryMapMark frames={markedFrames} section={markedSection} />}
+          <CemeteryMapCandidates frames={candidates} />
           {selected && (
             <g
               data-selected-frame={selected.id}
@@ -343,6 +381,7 @@ export function CemeteryMapCanvas({
               />
             </g>
           )}
+          <CemeteryMapDrafts drafts={drafts} isMovable={onDraftMove !== undefined} />
         </svg>
       </div>
       <div className="absolute right-2 top-2 flex flex-col overflow-hidden rounded-elegant border border-gin bg-white shadow-elegant md:right-3 md:top-3">

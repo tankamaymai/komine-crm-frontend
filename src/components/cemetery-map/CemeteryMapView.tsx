@@ -1,15 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Map as MapIcon } from 'lucide-react';
+import { Map as MapIcon, MapPinOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useCemeteryMap } from '@/hooks/useCemeteryMap';
+import { useCemeteryMapEdit } from '@/hooks/useCemeteryMapEdit';
 import { useGraveLocation } from '@/hooks/useGraveLocation';
 import { canPrintGuide } from '@/lib/cemetery-map/naming';
 import { CemeteryFramePanel } from './CemeteryFramePanel';
 import { CemeteryLocationPanel } from './CemeteryLocationPanel';
 import { CemeteryMapCanvas } from './CemeteryMapCanvas';
+import { CemeteryMapEditPanel } from './CemeteryMapEditPanel';
 import { CemeteryMapLegend } from './CemeteryMapLegend';
 import { CemeteryMapSearch } from './CemeteryMapSearch';
 import { GraveGuideDialog } from './GraveGuideDialog';
@@ -41,6 +43,9 @@ interface CemeteryMapViewProps {
   /** 増えたら契約の状態を読み直す */
   refreshKey: number;
   canRegister: boolean;
+  /** 登録したばかりで、これから地図の場所を決める区画 */
+  placePlotId?: string | null;
+  onPlaceStarted?: () => void;
   onShowSections: () => void;
 }
 
@@ -49,29 +54,50 @@ export function CemeteryMapView({
   initialLocateId,
   refreshKey,
   canRegister,
+  placePlotId = null,
+  onPlaceStarted,
   onShowSections,
 }: CemeteryMapViewProps) {
-  const { map, isLoading, error, statuses, statusError, reload, refreshStatuses } =
+  const { map, isLoading, error, statuses, statusError, reload, refreshMap, refreshStatuses } =
     useCemeteryMap();
   const [focus, setFocus] = useState<Focus | null>(() => {
     if (initialLocateId) return { kind: 'grave', contractPlotId: initialLocateId, turn: 0 };
     return initialFrameId ? { kind: 'frame', frameId: initialFrameId } : null;
   });
   const graveId = focus?.kind === 'grave' ? focus.contractPlotId : null;
-  const { location, hasFailed, retry } = useGraveLocation(graveId, refreshKey);
-
   /** 紙の見本を開くか。requested は枠の欄から頼まれた時で、確かめることが残っていれば開かない */
   const [guide, setGuide] = useState<'closed' | 'requested' | 'open'>('closed');
 
-  const change = useCallback((next: Focus | null) => {
+  const show = useCallback((next: Focus | null) => {
     setFocus(next);
     setGuide('closed');
     rememberFocus(next);
   }, []);
-  const selectFrame = useCallback(
-    (frameId: string | null) => change(frameId ? { kind: 'frame', frameId } : null),
-    [change]
+  const editor = useCemeteryMapEdit({
+    map,
+    refreshKey,
+    refreshMap,
+    onFinished: ([frameId]) => {
+      // 探したお墓から始めた時は、その案内に戻る
+      if (graveId === null) show(frameId ? { kind: 'frame', frameId } : null);
+    },
+  });
+  const { edit, version, close: closeEdit, startById } = editor;
+  const { location, hasFailed, retry } = useGraveLocation(graveId, version);
+
+  /** 見るものを変えたら、直している途中でもやめる */
+  const change = useCallback(
+    (next: Focus | null) => {
+      closeEdit();
+      show(next);
+    },
+    [closeEdit, show]
   );
+  const selectFrame = (frameId: string | null) => {
+    if (edit?.kind === 'place') editor.pickFrame(frameId);
+    // 枠を足す・分ける間に別の枠を押しても、途中の形を失わない
+    else if (edit?.kind !== 'add' && edit?.kind !== 'split') change(frameId ? { kind: 'frame', frameId } : null);
+  };
   const turn = useRef(0);
   const locate = (contractPlotId: string) => {
     turn.current += 1;
@@ -88,6 +114,17 @@ export function CemeteryMapView({
     lastRefreshKey.current = refreshKey;
     void refreshStatuses();
   }, [refreshKey, refreshStatuses]);
+
+  const isReady = map !== null;
+  const startedPlotId = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isReady || startedPlotId.current === placePlotId) return;
+    startedPlotId.current = placePlotId;
+    if (!placePlotId) return;
+    onPlaceStarted?.();
+    show(null);
+    void startById(placePlotId);
+  }, [isReady, onPlaceStarted, placePlotId, show, startById]);
 
   if (isLoading) {
     return <p className="p-6 text-sm text-hai">地図を読み込み中…</p>;
@@ -115,10 +152,11 @@ export function CemeteryMapView({
     );
   }
 
-  const frameId = focus?.kind === 'frame' ? focus.frameId : null;
+  const focusedId = focus?.kind === 'frame' ? focus.frameId : null;
+  const frameId = edit?.kind === 'place' ? edit.frameId : edit ? null : focusedId;
   const selectedId = frameId && map.frames.some((frame) => frame.id === frameId) ? frameId : null;
   const mark =
-    focus?.kind === 'grave' && location
+    focus?.kind === 'grave' && location && edit?.kind !== 'add'
       ? {
           key: `${focus.contractPlotId}:${focus.turn}`,
           frameIds: location.frameIds,
@@ -127,6 +165,7 @@ export function CemeteryMapView({
       : null;
 
   const showsGuide =
+    !edit &&
     location !== null &&
     canPrintGuide(location) &&
     (guide === 'open' || (guide === 'requested' && !location.burialDue));
@@ -145,6 +184,20 @@ export function CemeteryMapView({
         ) : (
           <CemeteryMapLegend />
         )}
+        <Button
+          size="sm"
+          variant="outline"
+          className="shrink-0 md:ml-auto"
+          aria-pressed={edit?.kind === 'list'}
+          onClick={() => {
+            show(null);
+            if (edit?.kind === 'list') closeEdit();
+            else editor.openList();
+          }}
+        >
+          <MapPinOff className="mr-1 h-4 w-4" aria-hidden="true" />
+          場所が未登録の区画
+        </Button>
       </div>
       <div className="flex min-h-[360px] flex-1 flex-col md:flex-row">
         <div className="min-h-0 min-w-0 flex-1">
@@ -153,25 +206,37 @@ export function CemeteryMapView({
             statuses={statuses}
             selectedId={selectedId}
             mark={mark}
+            candidateIds={editor.candidateIds}
+            drafts={editor.drafts}
+            onDraftMove={edit?.kind === 'add' ? editor.moveDraft : undefined}
+            focusOn={editor.spot}
             onSelect={selectFrame}
           />
         </div>
-        {selectedId && (
+        <CemeteryMapEditPanel editor={editor} frames={map.frames} canRegister={canRegister} />
+        {!edit && selectedId && (
           <CemeteryFramePanel
             frameId={selectedId}
             status={statuses?.[selectedId] ?? null}
-            refreshKey={refreshKey}
+            refreshKey={version}
             canRegister={canRegister}
             onPrint={printFromFrame}
+            onMove={(plot) => editor.startFromFrame(plot, selectedId)}
+            saver={editor.saver}
+            onSplit={editor.startSplit}
+            onReread={editor.reread}
             onClose={() => change(null)}
           />
         )}
-        {graveId && (
+        {!edit && graveId && (
           <CemeteryLocationPanel
             location={location}
             hasFailed={hasFailed}
             onRetry={retry}
             onPrint={() => setGuide('open')}
+            onPlace={
+              canRegister && location ? () => void startById(location.physicalPlotId) : null
+            }
             onClose={() => change(null)}
           />
         )}
