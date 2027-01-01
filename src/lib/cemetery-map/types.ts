@@ -81,6 +81,10 @@ export interface CemeteryFramePlot {
   contractorName: string | null;
   reservationDate: string | null;
   contractPlotId: string | null;
+  /** auto = 番号が合うので自動で、staff = 職員が決めて結んだ */
+  linkSource: 'auto' | 'staff';
+  /** 場所を決めた後に、台帳の番号か区が変わった */
+  needsCheck: boolean;
 }
 
 export interface CemeteryFrameDetail {
@@ -91,7 +95,59 @@ export interface CemeteryFrameDetail {
   period: string;
   label: string | null;
   status: CemeteryFrameStatus;
+  /** 直す時に添える。ほかの人が先に直していないかを裏側が確かめる */
+  updatedAt: string;
+  /** 元に戻せる時、何を戻すか */
+  undo: 'added' | 'split' | null;
   plots: CemeteryFramePlot[];
+}
+
+/** 地図に場所が無いか、場所を確かめ直したい区画 */
+export interface UnplacedPlot {
+  physicalPlotId: string;
+  plotNumber: string;
+  displayNumber: string | null;
+  areaName: string;
+  status: CemeteryFramePlot['overlayStatus'];
+  contractPlotId: string | null;
+  contractorName: string | null;
+  reason: 'unplaced' | 'check';
+  /** unplaced では番号の近い候補の枠、check では今つながっている枠 */
+  frameIds: string[];
+}
+
+export interface UnplacedGroup {
+  key: string;
+  /** 地図の区が一つに決まらない時は null */
+  sectionKey: string | null;
+  title: string;
+  period: string;
+  plots: UnplacedPlot[];
+}
+
+export interface FramePlotsInput {
+  updatedAt: string;
+  /** この枠につなぐ区画の全部 */
+  physicalPlotIds: string[];
+  keepOthers?: boolean;
+}
+
+export interface NewFrameInput {
+  sectionKey: string;
+  label: string | null;
+  corners: MapPoint[];
+  physicalPlotIds: string[];
+  keepOthers?: boolean;
+}
+
+export interface SplitFrameInput {
+  updatedAt: string;
+  parts: Array<{ label: string | null; corners: MapPoint[]; physicalPlotIds: string[] }>;
+}
+
+/** 直した後に選んで見せる枠 */
+export interface CemeteryMapEditResult {
+  frameIds: string[];
 }
 
 /** 案内するお墓の候補 */

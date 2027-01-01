@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { CemeteryMapCanvas } from '@/components/cemetery-map/CemeteryMapCanvas';
 import { SAMPLE_CEMETERY_MAP, SAMPLE_CEMETERY_STATUSES } from '@/lib/cemetery-map/sample';
-import type { CemeteryFrameStatuses } from '@/lib/cemetery-map/types';
+import type { MapPoint } from '@/lib/cemetery-map/types';
 
 // この jsdom には PointerEvent がなく、ボタンや座標が届かない
 class TestPointerEvent extends MouseEvent {
@@ -53,10 +53,8 @@ const at = (clientX: number, clientY: number, pointerId = 1, pointerType = 'mous
   clientX, clientY, pointerId, pointerType, button: 0, buttons: 1, bubbles: true,
 });
 
-type Mark = React.ComponentProps<typeof CemeteryMapCanvas>['mark'];
-
 function setup(
-  props: Partial<{ statuses: CemeteryFrameStatuses | null; selectedId: string | null; mark: Mark }> = {}
+  props: Partial<React.ComponentProps<typeof CemeteryMapCanvas>> = {}
 ) {
   const onSelect = jest.fn();
   const element = (next: typeof props = {}) => (
@@ -275,5 +273,81 @@ describe('案内するお墓の印', () => {
     const whole = viewBox();
     rerender({ mark: { key: 'a', frameIds: [], sectionKey: null } });
     expect(viewBox()).toEqual(whole);
+  });
+});
+
+describe('地図を直す時', () => {
+  it('枠が増えて地図が新しくなっても、見ている範囲は変わらない', () => {
+    const { rerender } = setup();
+    fireEvent.click(screen.getByRole('button', { name: '拡大' }));
+    fireEvent.click(screen.getByRole('button', { name: '拡大' }));
+    const before = viewBox();
+
+    const [first] = SAMPLE_CEMETERY_MAP.frames;
+    rerender({
+      map: {
+        ...SAMPLE_CEMETERY_MAP,
+        frames: [...SAMPLE_CEMETERY_MAP.frames, { ...first!, id: 'added' }],
+      },
+    });
+    expect(frame('added')).toBeInTheDocument();
+    viewBox().forEach((value, index) => expect(value).toBeCloseTo(before[index]!));
+  });
+
+  describe('直している途中の枠', () => {
+    const corners: MapPoint[] = [[200, 120], [220, 120], [220, 134], [200, 134]];
+    const drafts = [{ key: 'new', corners, label: '12' }];
+    const draft = () => area().querySelector('[data-draft="new"]') as Element;
+
+    it('引っぱると、地図の長さで動いた分を知らせ、地図は動かさない', () => {
+      const onDraftMove = jest.fn();
+      const { onSelect } = setup({ drafts, onDraftMove });
+      const before = viewBox();
+      const scale = screenSize.width / before[2];
+
+      fireEvent.pointerDown(draft(), at(300, 200));
+      fireEvent.pointerMove(draft(), at(330, 220));
+      fireEvent.pointerUp(draft(), at(330, 220));
+
+      expect(onDraftMove).toHaveBeenCalledTimes(1);
+      const [dx, dy] = onDraftMove.mock.calls[0];
+      expect(dx).toBeCloseTo(30 / scale);
+      expect(dy).toBeCloseTo(20 / scale);
+      expect(viewBox()).toEqual(before);
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it('押しただけでは、選択も動きも起きない', () => {
+      const onDraftMove = jest.fn();
+      const { onSelect } = setup({ drafts, onDraftMove });
+      fireEvent.pointerDown(draft(), at(300, 200));
+      fireEvent.pointerUp(draft(), at(301, 200));
+      expect(onDraftMove).not.toHaveBeenCalled();
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it('動かせない下書きの上から引っぱると、地図が動く', () => {
+      setup({ drafts });
+      fireEvent.click(screen.getByRole('button', { name: '拡大' }));
+      const before = viewBox();
+      fireEvent.pointerDown(draft(), at(300, 200));
+      fireEvent.pointerMove(draft(), at(340, 200));
+      expect(viewBox()[0]).toBeLessThan(before[0]);
+    });
+  });
+
+  it('候補の枠に印を付け、指した所へ近づく', () => {
+    const { rerender } = setup({ candidateIds: ['sample-2', 'sample-3'] });
+    expect(area().querySelectorAll('[data-candidate-frame]')).toHaveLength(2);
+
+    const whole = viewBox();
+    const points = SAMPLE_CEMETERY_MAP.frames[1]!.corners;
+    rerender({ candidateIds: ['sample-2', 'sample-3'], focusOn: { key: 'a', points } });
+    const [x, y, w, h] = viewBox();
+    expect(w).toBeLessThan(whole[2]);
+    expect(x).toBeLessThanOrEqual(points[0]![0]);
+    expect(x + w).toBeGreaterThanOrEqual(points[1]![0]);
+    expect(y).toBeLessThanOrEqual(points[0]![1]);
+    expect(y + h).toBeGreaterThanOrEqual(points[2]![1]);
   });
 });

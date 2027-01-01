@@ -24,6 +24,8 @@ interface CemeteryLocationPanelProps {
   hasFailed: boolean;
   onRetry: () => void;
   onPrint: () => void;
+  /** 場所が未登録の時に、地図で決める。null = 見るだけの人 */
+  onPlace: (() => void) | null;
   onClose: () => void;
 }
 
@@ -33,6 +35,7 @@ export function CemeteryLocationPanel({
   hasFailed,
   onRetry,
   onPrint,
+  onPlace,
   onClose,
 }: CemeteryLocationPanelProps) {
   const [confirmedId, setConfirmedId] = useState<string | null>(null);
@@ -74,6 +77,11 @@ export function CemeteryLocationPanel({
             <p className="text-hai">予約の区画です。</p>
           )}
           {message && <p className="text-kohaku-dark">{message}</p>}
+          {onPlace && location.state === 'unplaced' && (
+            <Button variant="matsu" size="sm" className="w-full" onClick={onPlace}>
+              場所を決める
+            </Button>
+          )}
           {canPrintGuide(location) && location.burialDue && (
             <div className="rounded-elegant border border-kohaku-200 bg-kohaku-50 p-3">
               <p>合祀の予定日を過ぎています。合祀に移したあとでないか確かめてください。</p>

@@ -17,8 +17,8 @@ import { showApiSuccess, showApiError, showError } from '@/lib/toast';
 interface CreateVacantPlotDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  /** 登録成功後（在庫の再取得など） */
-  onCreated: () => void;
+  /** 登録成功後（在庫の再取得など）。登録した区画の番号（ID）を渡す */
+  onCreated: (physicalPlotId: string) => void;
 }
 
 const initialForm = {
@@ -64,7 +64,7 @@ export function CreateVacantPlotDialog({ isOpen, onClose, onCreated }: CreateVac
       if (response.success) {
         showApiSuccess('作成', '空き区画');
         setForm(initialForm);
-        onCreated();
+        onCreated(response.data.id);
         onClose();
       } else {
         showApiError('空き区画登録', response.error?.message, response.error?.details);

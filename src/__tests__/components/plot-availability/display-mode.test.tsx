@@ -1,6 +1,9 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import * as navigation from 'next/navigation';
 import PlotAvailabilityManagement from '@/components/plot-availability-management';
+import { getUnplacedPlots } from '@/lib/api/cemetery-map';
+import { createPhysicalPlot } from '@/lib/api/plots';
+import { SAMPLE_UNPLACED } from '@/lib/cemetery-map/sample';
 import { PLOT_MAPS } from '@/lib/plot-maps/catalog';
 
 let query = '';
@@ -18,12 +21,23 @@ jest.mock('@/lib/api/plot-inventory', () =>
     ])
   )
 );
+jest.mock('@/lib/api/cemetery-map');
+jest.mock('@/lib/api/plots');
+jest.mock('@/lib/toast');
 jest.mock('@/hooks/useMasters', () => ({ useMasters: () => ({ sectionNames: [] }) }));
 jest.mock('@/components/cemetery-map/CemeteryMapView', () => ({
-  CemeteryMapView: (props: { initialFrameId: string | null; initialLocateId: string | null }) => (
+  CemeteryMapView: (props: {
+    initialFrameId: string | null;
+    initialLocateId: string | null;
+    placePlotId: string | null;
+    onPlaceStarted: () => void;
+  }) => (
     <div data-testid="cemetery-map">
       {props.initialFrameId}
       {props.initialLocateId && `お墓 ${props.initialLocateId}`}
+      {props.placePlotId && (
+        <button onClick={props.onPlaceStarted}>場所を決める {props.placePlotId}</button>
+      )}
     </div>
   ),
 }));
@@ -78,5 +92,49 @@ describe('区画残数管理の表示形式', () => {
     });
     expect(screen.queryByTestId('cemetery-map')).toBeNull();
     expect(screen.getByText('絞り込み')).toBeInTheDocument();
+  });
+});
+
+describe('空き区画を登録した後', () => {
+  /** 一覧の「空き区画」9番を登録したことにする */
+  const register = async (id = 'sample-plot-9') => {
+    jest.mocked(createPhysicalPlot).mockResolvedValue({
+      success: true,
+      data: { id },
+    } as Awaited<ReturnType<typeof createPhysicalPlot>>);
+    await show();
+    fireEvent.click(mode('区画別'));
+    fireEvent.click(screen.getByRole('button', { name: /空き区画を登録/ }));
+    fireEvent.change(screen.getByLabelText(/区画No/), { target: { value: '9' } });
+    fireEvent.change(screen.getByLabelText(/エリア/), { target: { value: '見本' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '登録' }));
+    });
+  };
+
+  beforeEach(() => {
+    jest
+      .mocked(getUnplacedPlots)
+      .mockResolvedValue({ success: true, data: { groups: SAMPLE_UNPLACED } });
+  });
+
+  it('地図に場所が無ければ、そのまま地図で決められる', async () => {
+    await register();
+    fireEvent.click(await screen.findByRole('button', { name: '地図で場所を決める' }));
+    fireEvent.click(await screen.findByRole('button', { name: '場所を決める sample-plot-9' }));
+    // 始まったら頼んだことを消す。表示を切り替えて戻った時に、また始めないため
+    expect(screen.getByTestId('cemetery-map')).toBeEmptyDOMElement();
+  });
+
+  it('「あとで」なら、今の表示のまま', async () => {
+    await register();
+    fireEvent.click(await screen.findByRole('button', { name: 'あとで' }));
+    expect(screen.queryByTestId('cemetery-map')).toBeNull();
+  });
+
+  it('番号が合って自動でつながった区画では聞かない', async () => {
+    await register('already-on-map');
+    expect(getUnplacedPlots).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: '地図で場所を決める' })).toBeNull();
   });
 });

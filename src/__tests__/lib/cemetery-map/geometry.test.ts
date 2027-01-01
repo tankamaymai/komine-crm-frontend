@@ -1,11 +1,18 @@
 import {
+  besideQuad,
+  boundsOf,
   clampView,
   contentBounds,
   fitLabel,
   fitView,
   isInView,
   labelBox,
+  moveQuad,
+  overlaps,
   panBy,
+  resizeQuad,
+  splitQuad,
+  turnQuad,
   unionBounds,
   viewBoxOf,
   viewOf,
@@ -98,5 +105,76 @@ describe('番号の置き方', () => {
 describe('unionBounds', () => {
   it('すべてが入る範囲を返す', () => {
     expect(unionBounds([[10, 20, 30, 40], [0, 25, 12, 60]])).toEqual([0, 20, 30, 60]);
+  });
+});
+
+describe('枠の形を変える', () => {
+  const quad: MapPoint[] = [[100, 100], [120, 100], [120, 110], [100, 110]];
+  const near = (points: MapPoint[]) => points.map((point) => point.map((value) => +value.toFixed(3) + 0));
+
+  it('動かす', () => {
+    expect(moveQuad(quad, 5, -3)).toEqual([[105, 97], [125, 97], [125, 107], [105, 107]]);
+  });
+
+  it('真ん中を動かさずに回す', () => {
+    expect(near(turnQuad(quad, 90))).toEqual([[115, 95], [115, 115], [105, 115], [105, 95]]);
+  });
+
+  it('真ん中と向きを変えずに、横と縦の長さを変える', () => {
+    expect(near(resizeQuad(quad, 2, 0.5))).toEqual([[90, 102.5], [130, 102.5], [130, 107.5], [90, 107.5]]);
+
+    const before = labelBox(turnQuad(quad, 30));
+    const after = labelBox(resizeQuad(turnQuad(quad, 30), 1.5, 1));
+    expect(after.w).toBeCloseTo(before.w * 1.5);
+    expect(after.h).toBeCloseTo(before.h);
+    expect(after.angle).toBeCloseTo(before.angle);
+    expect(after.at[0]).toBeCloseTo(before.at[0]);
+  });
+
+  it('横に並ぶように分けると左から、縦に並ぶように分けると上から順になる', () => {
+    expect(splitQuad(quad, 2, 'width').map(near)).toEqual([
+      [[100, 100], [110, 100], [110, 110], [100, 110]],
+      [[110, 100], [120, 100], [120, 110], [110, 110]],
+    ]);
+    expect(splitQuad(quad, 2, 'height').map((part) => boundsOf(part))).toEqual([
+      [100, 100, 120, 105],
+      [100, 105, 120, 110],
+    ]);
+  });
+
+  it('角の並び順がどこから始まっていても、分けた順は変わらない', () => {
+    const turned = [...quad.slice(2), ...quad.slice(0, 2)];
+    for (const axis of ['width', 'height'] as const) {
+      expect(splitQuad(turned, 3, axis).map((part) => near([boundsOf(part).slice(0, 2) as MapPoint]))).toEqual(
+        splitQuad(quad, 3, axis).map((part) => near([boundsOf(part).slice(0, 2) as MapPoint]))
+      );
+    }
+  });
+
+  it('同じ大きさの枠を、重ならないように隣へ写す', () => {
+    expect(near(besideQuad(quad))).toEqual([[120, 100], [140, 100], [140, 110], [120, 110]]);
+  });
+
+  it('右隣がふさがっている時は、空いている隣へ写す', () => {
+    const at = (dx: number, dy: number) => moveQuad(quad, dx, dy);
+    expect(near(besideQuad(quad, [at(20, 0)]))).toEqual(near(at(-20, 0)));
+    expect(near(besideQuad(quad, [at(20, 0), at(-20, 0)]))).toEqual(near(at(0, 10)));
+    expect(near(besideQuad(quad, [at(20, 0), at(-20, 0), at(0, 10)]))).toEqual(near(at(0, -10)));
+    // 全部ふさがっていれば右隣
+    expect(
+      near(besideQuad(quad, [at(20, 0), at(-20, 0), at(0, 10), at(0, -10)]))
+    ).toEqual(near(at(20, 0)));
+  });
+
+  it('重なりを見分ける。辺が触れるだけ・少しかかるだけなら、重なりとしない', () => {
+    expect(overlaps(quad, moveQuad(quad, 10, 0))).toBe(true);
+    expect(overlaps(quad, quad)).toBe(true);
+    expect(overlaps(quad, resizeQuad(quad, 0.2, 0.2))).toBe(true);
+    expect(overlaps(quad, moveQuad(quad, 20, 0))).toBe(false);
+    expect(overlaps(quad, moveQuad(quad, 19.5, 0))).toBe(false);
+    expect(overlaps(quad, moveQuad(quad, 60, 60))).toBe(false);
+    // 囲む四角は重なっていても、斜めの枠どうしが離れている
+    const slanted: MapPoint[] = [[0, 0], [30, 30], [25, 35], [-5, 5]];
+    expect(overlaps(slanted, moveQuad(slanted, 12, -12))).toBe(false);
   });
 });

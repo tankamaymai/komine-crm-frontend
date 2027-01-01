@@ -16,6 +16,7 @@ import MonthlyReportView from '@/components/plot-availability/monthly-report-vie
 import { downloadAreaExcel, downloadSectionExcel } from '@/components/plot-availability/inventory-excel';
 import VacantLedgerView from '@/components/plot-availability/vacant-ledger-view';
 import SalesLedgerView from '@/components/plot-availability/sales-ledger-view';
+import { getUnplacedPlots } from '@/lib/api/cemetery-map';
 import { findMapId, hasPlotMap, parseMapId } from '@/lib/plot-maps/overlay';
 import type { PlotMapId } from '@/lib/plot-maps/types';
 import {
@@ -111,6 +112,19 @@ export default function PlotAvailabilityManagement() {
   const [isVacantDialogOpen, setIsVacantDialogOpen] = useState(false);
   // 範囲一括登録（議事録 2026-07-21 §6）。区画増設時にまとめて作る用
   const [isBulkDialogOpen, setIsBulkDialogOpen] = useState(false);
+  // 登録した区画に合う番号の枠が地図に無い時だけ、場所を決めるかを聞く
+  const [askPlacePlotId, setAskPlacePlotId] = useState<string | null>(null);
+  const [placePlotId, setPlacePlotId] = useState<string | null>(null);
+  const clearPlacePlot = useCallback(() => setPlacePlotId(null), []);
+  const askPlace = async (physicalPlotId: string) => {
+    const response = await getUnplacedPlots().catch(() => null);
+    const isUnplaced =
+      response?.success &&
+      response.data.groups.some((group) =>
+        group.plots.some((plot) => plot.physicalPlotId === physicalPlotId)
+      );
+    if (isUnplaced) setAskPlacePlotId(physicalPlotId);
+  };
   const handleVacantCreated = () => {
     refreshSummary();
     refreshPeriods();
@@ -440,6 +454,8 @@ export default function PlotAvailabilityManagement() {
             initialLocateId={searchParams.get('locate')}
             refreshKey={cemeteryMapRefreshKey}
             canRegister={canRegisterVacant}
+            placePlotId={placePlotId}
+            onPlaceStarted={clearPlacePlot}
             onShowSections={() => setDisplayMode('section')}
           />
         ) : displayMode === 'monthly' ? (
@@ -1296,7 +1312,29 @@ export default function PlotAvailabilityManagement() {
       <CreateVacantPlotDialog
         isOpen={isVacantDialogOpen}
         onClose={() => setIsVacantDialogOpen(false)}
-        onCreated={handleVacantCreated}
+        onCreated={(physicalPlotId) => {
+          handleVacantCreated();
+          void askPlace(physicalPlotId);
+        }}
+      />
+
+      <ConfirmDialog
+        open={askPlacePlotId !== null}
+        onOpenChange={(open) => {
+          if (!open) setAskPlacePlotId(null);
+        }}
+        title="地図で場所を決めますか？"
+        description="登録した区画は、まだ霊園地図のどこにあるか決まっていません。あとで決める時は、霊園地図の「場所が未登録の区画」から選べます。"
+        confirmLabel="地図で場所を決める"
+        cancelLabel="あとで"
+        onConfirm={() => {
+          const physicalPlotId = askPlacePlotId;
+          setAskPlacePlotId(null);
+          leavePlotMap(() => {
+            setPlacePlotId(physicalPlotId);
+            setDisplayMode('map');
+          });
+        }}
       />
 
       {/* 空き区画の範囲一括登録ダイアログ（議事録 2026-07-21 §6） */}
